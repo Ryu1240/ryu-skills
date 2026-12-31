@@ -283,19 +283,33 @@ def split_loc(path):
 
 
 def diff_index(repo, base, head):
-    """{path: 状態}（A/M/D/R）と {path: [(開始, 終了)]}（head 側の変更行。削除だけのハンクは削除位置の前後 1 行）。"""
-    status = {}
-    for line in git(repo, "diff", "--name-status", "-M", f"{base}...{head}").stdout.splitlines():
-        cols = line.split("\t")
-        status[cols[-1]] = cols[0][0]
-    changed, cur = {}, None
-    for line in git(repo, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", f"{base}...{head}").stdout.splitlines():
-        if line.startswith("+++ "):
-            cur = None if line[4:] == "/dev/null" else line[4:].removeprefix("b/")
-        elif line.startswith("@@") and cur:
+    """{path: 状態}（A/M/D/R）と {path: [(開始, 終了)]}（head 側の変更行。削除だけのハンクは削除位置の前後 1 行）。
+    パスは -z で読む（空白・タブ・引用符を含むパスでもキーが揃う）。変更行はファイルごとの diff の @@ 行だけから取る
+    （ハンク本文の「+++ 」で始まる追加行をファイルヘッダと取り違えない）。"""
+    status, pairs = {}, []
+    f = git(repo, "diff", "--name-status", "-z", "-M", f"{base}...{head}").stdout.split("\0")
+    i = 0
+    while i < len(f) and f[i]:
+        st = f[i][0]
+        if st in "RC":
+            old, new = f[i + 1], f[i + 2]
+            i += 3
+        else:
+            old = new = f[i + 1]
+            i += 2
+        status[new] = st
+        pairs.append((st, old, new))
+    changed = {}
+    for st, old, new in pairs:
+        if st == "D":
+            continue
+        paths = [old, new] if old != new else [new]
+        out = git(repo, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", f"{base}...{head}", "--", *paths).stdout
+        for line in out.splitlines():
             m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
-            c, d = int(m.group(1)), int(m.group(2) or 1)
-            changed.setdefault(cur, []).append((c, c + d - 1) if d else (max(c, 1), c + 1))
+            if m:
+                c, d = int(m.group(1)), int(m.group(2) or 1)
+                changed.setdefault(new, []).append((c, c + d - 1) if d else (max(c, 1), c + 1))
     return status, changed
 
 
@@ -307,10 +321,11 @@ def fmt_spans(spans):
     return ", ".join(f"{x}" if x == y else f"{x}-{y}" for x, y in spans)
 
 
-def attribute(repo, mb, head, prs, path, a, b):
+def attribute(repo, mb, head, prs, path, a, b, st=None):
     """見る場所の行（行が無ければファイル）を入れたコミットを、それを含む一番下の PR に割り当てる。
+    削除ファイルは head に行が無いので、そのファイルに触れたコミット（削除したコミットを含む）で割り当てる。
     戻り値は ({PR ラベル: 行数 or コミット数}, エラー文)。"""
-    if a is not None:
+    if a is not None and st != "D":
         r = git(repo, "blame", "--porcelain", "-L", f"{a},{b}", head, "--", path, check=False)
         if r.returncode != 0:
             return {}, f"blame できない（{r.stderr.strip().splitlines()[-1] if r.stderr.strip() else '行範囲がファイル外'}）"
@@ -333,7 +348,7 @@ def check_loc(repo, head, status, changed, key, path):
     if st != "D" and git(repo, "cat-file", "-e", f"{head}:{p}", check=False).returncode != 0:
         return "NG", "head にこのファイルが無い（パスの書き間違いか、削除済み）"
     if a is not None and st != "D":
-        n = git(repo, "show", f"{head}:{p}").stdout.count("\n")
+        n = len(git(repo, "show", f"{head}:{p}").stdout.splitlines())
         if b > max(n, 1):
             return "NG", f"行範囲 {a}-{b} がファイル外（{n} 行）"
     hit = overlaps(changed.get(p, []), a, b) if a is not None else []
@@ -347,13 +362,17 @@ def check_loc(repo, head, status, changed, key, path):
             return "NG", "この範囲の差分に無い。📖 にする"
         if st == "A":
             return "NG", "この範囲で追加されたファイル。🆕 にする"
-        if st == "D" or a is None:
-            return ("OK" if st == "D" else "注意"), f"{word}（行範囲なしなので変更行との照合は省略）"
+        if st == "D":
+            return "OK", "削除（head に行が無いので変更行との照合は省略）"
+        if a is None:
+            return "注意", f"{word}（行範囲なしなので変更行との照合は省略）"
         if not hit:
             near = fmt_spans(changed.get(p, [])[:4])
             return "NG", f"行範囲 {a}-{b} に変更行が無い（変更行: {near or 'なし'}）。📖 にするか行範囲を直す"
         return "OK", f"変更行 {fmt_spans(hit)} に掛かる"
     if key == "📖":
+        if st == "D":
+            return "NG", "この範囲で削除されたファイル。✏️（削除）にする"
         if st == "A":
             return "NG", "この範囲で追加されたファイル。🆕 にする"
         if st and a is None:
@@ -394,6 +413,8 @@ def check_tags(a):
     steps = [int(n) for n in re.findall(r"^- \[[ x]\] Step (\d+):", md, flags=re.M)]
     if a.only is not None:
         steps = [k for k in steps if k == a.only]
+        if not steps:
+            sys.exit(f"error: plan.md に Step {a.only} が無い（照合していない）")
     head_note = f"base={base[:7]} head={head[:7]}" + (" PR: " + ", ".join(f"{lb} {r[:7]}" for lb, r in prs) if prs else "")
     print(f"[check-tags] {head_note}")
     tally = {"OK": 0, "注意": 0, "NG": 0}
@@ -409,12 +430,12 @@ def check_tags(a):
             lv, msg = check_loc(repo, head, status, changed, key, path)
             p, la, lb_ = split_loc(path)
             if prs and lv != "NG" and (p in status) and key != "📖":
-                count, err = attribute(repo, mb, head, prs, p, la, lb_)
+                count, err = attribute(repo, mb, head, prs, p, la, lb_, status.get(p))
                 if err:
                     lv, msg = "NG", err
                 else:
                     got = [x for x in [lb for lb, _ in prs] + ["（どの PR head にも無い）"] if x in count]
-                    unit = "行" if la is not None else "コミット"
+                    unit = "行" if la is not None and status.get(p) != "D" else "コミット"
                     msg += "。入った PR: " + (", ".join(f"{x}（{count[x]} {unit}）" for x in got) or "なし（base の行だけ）")
                     if declared and set(declared) != set(got):
                         lv, msg = "NG", msg + f"。書いてあるのは {' '.join(declared)}。直す"

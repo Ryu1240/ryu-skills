@@ -185,51 +185,60 @@ elif [ -z "$GH" ]; then
     echo "  $BASE_REF ⊂ head: yes"
   else
     echo "  $BASE_REF ⊂ head: no（$BASE_REF にあって head に無いコミット $(git rev-list --count "$HEAD_LOCAL..$BASE_LOCAL") 件）"
-    git log --format='    %h %s' "$HEAD_LOCAL..$BASE_LOCAL" | head -10
+    git log -n 10 --format='    %h %s' "$HEAD_LOCAL..$BASE_LOCAL"
     echo "  aligned: no"
   fi
 else
   UPPER_LABEL="#${PR_NUMBER:-$HEAD_REF}"; UPPER_REF="$HEAD_LOCAL"; LOWER_BRANCH="$BASE_REF"
-  CHAIN="$UPPER_LABEL=$HEAD_LOCAL"; ALIGNED=yes; BOTTOM_BASE=""; DEPTH=0
-  while [ "$LOWER_BRANCH" != "$DEFAULT_BRANCH" ] && [ "$DEPTH" -lt 10 ]; do
+  CHAIN="$UPPER_LABEL=$HEAD_LOCAL"; ALIGNED=yes; RESOLVED=yes; DEPTH=0
+  # open な PR が head にある base ブランチだけをスタックの段として辿る。PR の無いブランチ（develop など）や
+  # マージ済みの下の PR に着いたら、そこをスタック全体の base にして止める（段として揃いを判定しない）
+  while [ "$LOWER_BRANCH" != "$DEFAULT_BRANCH" ]; do
+    if [ "$DEPTH" -ge 10 ]; then
+      echo "  10 段を超えたので辿るのを止めた（$LOWER_BRANCH より下は見ていない）"; RESOLVED=no; break
+    fi
     DEPTH=$((DEPTH + 1))
     LOWER="$($GH pr list --head "$LOWER_BRANCH" --state open --json number,baseRefName --limit 1 2>/dev/null || echo '[]')"
-    LOWER_NUM="$(printf '%s' "$LOWER" | jq -r '.[0].number // ""')"
-    LOWER_REF="refs/pr-tour/$ID/stack/${LOWER_NUM:-$(printf '%s' "$LOWER_BRANCH" | tr '/' '-')}"
-    if ! git fetch -q origin "+refs/heads/$LOWER_BRANCH:$LOWER_REF" 2>/dev/null; then
-      echo "  ${LOWER_BRANCH}: origin に無い（下の PR はマージ・削除済みかもしれない）"; BOTTOM_BASE="$LOWER_BRANCH"; break
+    LOWER_NUM="$(printf '%s' "$LOWER" | jq -r '.[0].number // ""' 2>/dev/null || true)"
+    if [ -z "$LOWER_NUM" ]; then
+      echo "  $LOWER_BRANCH: open な PR が無い。ここをスタック全体の base とする"; break
     fi
-    LABEL="#${LOWER_NUM:-$LOWER_BRANCH}"
+    LABEL="#$LOWER_NUM"; LOWER_REF="refs/pr-tour/$ID/stack/$LOWER_NUM"
+    if ! git fetch -q origin "+refs/heads/$LOWER_BRANCH:$LOWER_REF" 2>/dev/null; then
+      echo "  $LABEL ($LOWER_BRANCH): origin から取れない。ここより下は辿れない"; RESOLVED=no; break
+    fi
     if git merge-base --is-ancestor "$LOWER_REF" "$UPPER_REF"; then
       echo "  $LABEL ($LOWER_BRANCH $(git rev-parse --short "$LOWER_REF")) ⊂ $UPPER_LABEL: yes"
     else
       ALIGNED=no
-      echo "  $LABEL ($LOWER_BRANCH $(git rev-parse --short "$LOWER_REF")) ⊂ $UPPER_LABEL: no（$LABEL にあって $UPPER_LABEL に無いコミット $(git rev-list --count "$UPPER_REF..$LOWER_REF") 件）"
-      git log --format='    %h %s' "$UPPER_REF..$LOWER_REF" | head -10
+      echo "  $LABEL ($LOWER_BRANCH $(git rev-parse --short "$LOWER_REF")) ⊂ $UPPER_LABEL: no（$LABEL にあって $UPPER_LABEL に無いコミット $(git rev-list --count "$UPPER_REF..$LOWER_REF") 件。先頭 10 件）"
+      git log -n 10 --format='    %h %s' "$UPPER_REF..$LOWER_REF"
     fi
     CHAIN="$LABEL=$LOWER_REF $CHAIN"
-    if [ -z "$LOWER_NUM" ]; then
-      echo "  $LOWER_BRANCH: open な PR が無い。ここで辿るのを止める"; BOTTOM_BASE="$LOWER_BRANCH"; break
-    fi
     UPPER_LABEL="$LABEL"; UPPER_REF="$LOWER_REF"
     LOWER_BRANCH="$(printf '%s' "$LOWER" | jq -r '.[0].baseRefName')"
   done
-  BOTTOM_BASE="${BOTTOM_BASE:-$LOWER_BRANCH}"
+  BOTTOM_BASE="$LOWER_BRANCH"
+  [ "$CHAIN" = "#${PR_NUMBER:-$HEAD_REF}=$HEAD_LOCAL" ] && echo "  下に open な PR が無い（base は $BASE_REF）。スタックではない"
   echo "aligned: $ALIGNED$([ "$ALIGNED" = no ] && echo '（ツアーを始める前にユーザーに伝える。下の PR から順に rebase で揃えてもらうか、揃っていない前提で歩くかを選んでもらう）')"
   echo "chain（下から）: $CHAIN"
-  # スタック全体を 1 つのツアーで歩くときの base（一番下の PR の base）
-  if git fetch -q origin "+refs/heads/$BOTTOM_BASE:refs/pr-tour/$ID/stack-base" 2>/dev/null; then
-    echo "stack_base: refs/pr-tour/$ID/stack-base ($BOTTOM_BASE $(git rev-parse --short "refs/pr-tour/$ID/stack-base"))"
-    echo "stack_diff_cmd: git diff refs/pr-tour/$ID/stack-base...$HEAD_LOCAL"
+  # スタック全体を 1 つのツアーで歩くときの base（一番下の PR の base）。前回の実行の古い ref を指さないよう、先に消す
+  STACK_BASE="refs/pr-tour/$ID/stack-base"
+  git update-ref -d "$STACK_BASE" 2>/dev/null || true
+  if [ "$RESOLVED" = yes ] && git fetch -q origin "+refs/heads/$BOTTOM_BASE:$STACK_BASE" 2>/dev/null; then
+    echo "stack_base: $STACK_BASE ($BOTTOM_BASE $(git rev-parse --short "$STACK_BASE"))"
+    echo "stack_diff_cmd: git diff $STACK_BASE...$HEAD_LOCAL"
+    printf 'check_tags_args: --base %s --head %s' "$STACK_BASE" "$HEAD_LOCAL"
+    for x in $CHAIN; do printf ' --pr "%s"' "$x"; done
+    echo
+  else
+    echo "stack_base: unknown（$([ "$RESOLVED" = yes ] && echo "$BOTTOM_BASE が origin から取れない" || echo "スタックを下まで辿れなかった")）。check_tags_args は出さない。base は手で決めてユーザーに確かめる"
   fi
-  printf 'check_tags_args: --base refs/pr-tour/%s/stack-base --head %s' "$ID" "$HEAD_LOCAL"
-  for x in $CHAIN; do printf ' --pr "%s"' "$x"; done
-  echo
 fi
 echo
 
 echo "[body]"
-if [ -n "$BODY" ]; then printf '%s\n' "$BODY" | head -40; else echo "（PR 本文なし）"; fi
+if [ -n "$BODY" ]; then printf '%s\n' "$BODY" | sed -n '1,40p'; else echo "（PR 本文なし）"; fi
 echo
 
 echo "[commits]"
