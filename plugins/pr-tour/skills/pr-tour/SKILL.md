@@ -337,11 +337,11 @@ PR の差分はあくまで変更の「結果」であり、読み手が本当�
    ```bash
    W=.claude/worktrees/pr-tour-<id>
    git -C "$W" status --porcelain --untracked-files=no                              # 1. トラッキング対象の変更（状態の種類を問わず）
-   git -C "$W" status --porcelain --untracked-files=all | grep '^??' | cut -c4- | cut -d/ -f1-2 | sort | uniq -c   # 2. 未追跡（ディレクトリ別の件数）
+   git -C "$W" status --porcelain --untracked-files=all | grep '^??' | cut -c4-     # 2. 未追跡（フルパス。まとめない）
    git -C "$W" status --porcelain --ignored | grep '^!!' | cut -c4- | cut -d/ -f1-2 | sort | uniq -c              # 3. 無視されているもの（参考）
    ```
 
-   1 が 1 行でも出たら（` M`・`M `・`MM`・`A `・`AM`・`D `・`R ` など、どの状態でも）`--force` は使わず、残して一覧を伝える。1 が空で、2 に出たものがすべてツアー中のテスト実行・サーバー起動で出来たキャッシュや依存（`.pnpm-store/`・`node_modules/`・`.next/`・`__pycache__/`・ビルド成果物など）だけなら、「残っているのは <2 の一覧> だけで、どれも消してよいキャッシュ」と見せたうえで `git worktree remove --force "$W"` で消す。2 にユーザーが書いたかもしれないファイルが 1 つでもあれば、`--force` は使わず、残して一覧を伝える。
+   1 が 1 行でも出たら（` M`・`M `・`MM`・`A `・`AM`・`D `・`R ` など、どの状態でも）`--force` は使わず、残して一覧を伝える。2 はフルパスで見る（ディレクトリでまとめると、`apps/web/src/scratch.ts` のようなユーザーのファイルがビルド成果物と同じ行に紛れる）。件数が多ければ、既知のキャッシュのディレクトリ（`.pnpm-store/`・`node_modules/`・`.next/`・`__pycache__/`・`dist/`・`build/`・`.turbo/` など、パスのどこかにその名前の階層があるもの）の下にあるものだけを件数にまとめ、それ以外は 1 件ずつ出す（`grep -vE '(^|/)(\.pnpm-store|node_modules|\.next|__pycache__|dist|build|\.turbo)/'` で残ったものが「それ以外」）。1 が空で、2 のパスがすべて既知のキャッシュのディレクトリの下にあるときだけ、「残っているのは <ディレクトリと件数> だけで、どれも消してよいキャッシュ」と見せたうえで `git worktree remove --force "$W"` で消す。「それ以外」が 1 件でもあれば、`--force` は使わず、残して一覧を伝える。
 
 7. プランの「ツアー中に立てたもの」に残っているものの片付けを提案する。立てたサーバー・コンテナ（`docker compose ps`・`lsof -i :<ポート>` で今も動いているかを確かめる）、切り替えた本体の作業ツリーのブランチ（`git -C <本体> branch --show-current` と、元のブランチ）、作った worktree を 1 行ずつ「何が残っているか・片付けるコマンド」で並べ、どれを実行するかをユーザーに選んでもらう。実行は OK を得た分だけにし、終わったらプランの該当行に「片付け済み（HH:MM）」と書く。ブランチを戻す前は、本体の作業ツリーに未コミットの変更が無いか（`git -C <本体> status --porcelain`）を見せる。
 

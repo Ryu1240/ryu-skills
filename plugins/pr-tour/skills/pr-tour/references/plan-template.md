@@ -12,7 +12,7 @@
 - URL: <PR URL>
 - base / head: <baseRefName> / <headRefName>
 - PR 状態: OPEN | MERGED（merge_commit <sha>）| PR なし
-- スタック: なし | #21 ⊂ #22 ⊂ #23 揃っている | 揃っていない（#21 の <sha7> <件名> が #22 に無い。ユーザーの判断: 揃えてから歩く／このまま歩く）。スタックのツアーでは比較の base を一番下の PR の base にし、`--check-tags` の引数（`[stack]` の `check_tags_args`）もここに書く
+- スタック: なし | #21 ⊂ #22 ⊂ #23 揃っている | 揃っていない（#21 の <sha7> <件名> が #22 に無い。ユーザーの判断: 揃えてから歩く／このまま歩く）| unknown（下まで辿れなかった理由）。あわせてツアーの範囲と `--check-tags` の引数を書く。スタック全体を 1 つのツアーで歩くときだけ、比較の base を一番下の PR の base（`[stack]` の `stack_base`）にし、引数は `check_tags_args`。1 つの PR だけを歩くツアー（スタックの上の PR だけでも）では、その PR の base（`refs/pr-tour/<id>/base`）と比べ、`--pr` は渡さない
 - refs: refs/pr-tour/<id>/base (<base sha 7桁>), refs/pr-tour/<id>/head (<head sha 7桁>。head が動いたら「HH:MM に <旧> から更新、内容差分 有/無」を追記)
 - 作成: <YYYY-MM-DD HH:MM>
 - session: <自セッションの識別子（ListAgents が返す自セッション名など。取れなければ作成時刻）>。別セッションが同じ PR を開いたときの判断材料

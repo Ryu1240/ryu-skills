@@ -80,6 +80,8 @@ BLOCK_RE = re.compile(r'<(style|script) id="(pr-tour-[\w-]+)">.*?</\1>\n?', re.S
 MAX_FIGURES = 2
 
 # 見る場所のタグ: 絵文字 → (表示, class, 語)
+# ステップの行。[x] は大文字も、コロンは全角も受け付ける（見る場所の欄と揃える）
+STEP_RE = r"^- \[[ xX]\] Step (\d+)[:：]"
 TAGS = {"📖": ("📖", "ctx", "既存"), "✏": ("✏️", "mod", "変更"), "🆕": ("🆕", "new", "新規"), "🧪": ("🧪", "test", "テスト")}
 LOC_RE = re.compile(r"^(📖|✏\ufe0f?|🆕|🧪)\s*`([^`]+)`\s*((?:#\d+[\s,、]*)+)?\s*(?:(?:—|–|：|:|-)\s*(.+?)|（(.+?)）|\((.+?)\))?\s*$")
 OLD_SPLIT = re.compile(r"\s*(?:/|、)\s*(?=(?:📖|✏|🆕|🧪))")
@@ -160,10 +162,10 @@ def inline(s):
 def parse_locations(md, k):
     """plan.md の Step k の「見る場所」を [(タグ, パス, (PR, ...), 説明)] で返す。欄が無ければ None。
     2 つ目の戻り値は読めなかった行。"""
-    head = re.search(rf"^- \[[ x]\] Step {k}:.*$", md, re.M)
+    head = re.search(rf"^- \[[ xX]\] Step {k}[:：].*$", md, re.M)
     if not head:
         return None, []
-    nxt = re.compile(r"^(?:- \[[ x]\] Step \d+:|#)", re.M).search(md, head.end())
+    nxt = re.compile(r"^(?:- \[[ xX]\] Step \d+[:：]|#)", re.M).search(md, head.end())
     block = md[head.end(): nxt.start() if nxt else len(md)]
     m = re.search(r"^([ \t]*)- 見る場所[:：][ \t]*(.*)$", block, re.M)
     if not m:
@@ -302,7 +304,7 @@ def diff_index(repo, base, head):
     パスは -z で読む（空白・タブ・引用符を含むパスでもキーが揃う）。変更行はファイルごとの diff の @@ 行だけから取る
     （ハンク本文の「+++ 」で始まる追加行をファイルヘッダと取り違えない）。"""
     status, pairs = {}, []
-    f = git(repo, "diff", "--name-status", "-z", "-M", f"{base}...{head}").stdout.split("\0")
+    f = git(repo, "diff", "--name-status", "-z", "-M", "--no-textconv", f"{base}...{head}").stdout.split("\0")
     i = 0
     while i < len(f) and f[i]:
         st = f[i][0]
@@ -319,13 +321,53 @@ def diff_index(repo, base, head):
         if st == "D":
             continue
         paths = [old, new] if old != new else [new]
-        out = git(repo, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", f"{base}...{head}", "--", *paths).stdout
+        out = git(repo, *DIFF0, f"{base}...{head}", "--", *paths).stdout
         for line in out.splitlines():
             m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
             if m:
                 c, d = int(m.group(1)), int(m.group(2) or 1)
-                changed.setdefault(new, []).append((c, c + d - 1, False) if d else (max(c, 1), c + 1, True))
+                # 削除だけのハンクは削除位置の前後 1 行を変更行とし、4 つ目に head での位置（直前の行。先頭なら 0）を持つ
+                changed.setdefault(new, []).append((c, c + d - 1, False, c) if d else (max(c, 1), c + 1, True, c))
     return status, changed
+
+
+# 変更行を取る diff。textconv（git-crypt など）を通すと blame・行数と行番号がずれ、interHunkContext は離れたハンクをまとめる
+DIFF0 = ("diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--inter-hunk-context=0")
+HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
+
+
+def hunks(text):
+    """-U0 の diff の @@ 行を [(旧の開始, 旧の行数, 新の開始, 新の行数)] で返す。"""
+    return [(int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1)) for m in HUNK_RE.finditer(text)]
+
+
+def to_head(repo, c, head, path, n):
+    """コミット c の時点の n 行目（の直後の位置）が head で何行目に当たるか。c より後の変更でずれた分を足す。"""
+    shift = 0
+    for o, ol, nn, nl in hunks(git(repo, *DIFF0, c, head, "--", path).stdout):
+        if (o + ol - 1 if ol else o) <= n:
+            shift += nl - ol
+    return n + shift
+
+
+def deleters(repo, mb, head, path, q):
+    """head で q 行目の直後（q=0 は先頭）にある削除だけのハンクを作ったコミット。
+    各コミットの自分の diff に、head に直すと同じ位置になる削除だけのハンク（+p,0）があるものを選ぶ。
+    削除された範囲の中身を先に変えただけのコミットは数えない。"""
+    found = []
+    for c in git(repo, "rev-list", f"{mb}..{head}", "--", path).stdout.split():
+        own = git(repo, *DIFF0, f"{c}^", c, "--", path, check=False).stdout
+        if any(nl == 0 and to_head(repo, c, head, path, nn) == q for _, _, nn, nl in hunks(own)):
+            found.append(c)
+    if not found:
+        # リネームをまたぐなど自分の diff で位置を合わせられないときは、削除位置の前後の行を git log -L で引き、
+        # 一番新しいコミットだけを取る（遡った先の古いコミットは数えない）
+        n = count_lines(git(repo, "cat-file", "blob", f"{head}:{path}", raw=True, check=False).stdout)
+        lo, hi = max(q, 1), min(q + 1, n) if n else 0
+        if hi >= lo:
+            r = git(repo, "log", "-s", "--no-textconv", "--format=%H", "-L", f"{lo},{hi}:{path}", f"{mb}..{head}", check=False)
+            found = r.stdout.split()[:1] if r.returncode == 0 else []
+    return found
 
 
 def overlaps(spans, a, b):
@@ -338,23 +380,22 @@ def fmt_spans(spans):
 
 def attribute(repo, mb, head, prs, path, a, b, st=None, spans=()):
     """見る場所の行（行が無ければファイル）を入れたコミットを、それを含む一番下の PR に割り当てる。
-    削除ファイルは削除したコミットで、削除だけのハンク（head に行が無い）は git log -L でその位置を変えたコミットで割り当てる。
+    削除ファイルは削除したコミットで、削除だけのハンク（head に行が無い）はその削除をしたコミット（deleters）で割り当てる。
     戻り値は ({PR ラベル: 行数 or コミット数}, エラー文)。"""
     if st == "D":
         commits = git(repo, "log", "--diff-filter=D", "-n1", "--format=%H", f"{mb}..{head}", "--", path).stdout.split()
     elif a is not None:
-        r = git(repo, "blame", "--porcelain", "-L", f"{a},{b}", head, "--", path, check=False)
-        if r.returncode != 0:
-            return {}, f"blame できない（{r.stderr.strip().splitlines()[-1] if r.stderr.strip() else '行範囲がファイル外'}）"
-        commits = [m.group(1) for m in re.finditer(r"^([0-9a-f]{40}) \d+ \d+(?: \d+)?$", r.stdout, re.M)]
-        for x, y, is_del in spans:
-            if is_del:
-                # 末尾の削除は削除位置の次の行がファイルに無いので、1 行に縮めて引き直す
-                for rng in (f"{x},{y}", f"{x},{x}"):
-                    r = git(repo, "log", "-s", "--format=%H", "-L", f"{rng}:{path}", f"{mb}..{head}", check=False)
-                    if r.returncode == 0:
-                        commits += r.stdout.split()
-                        break
+        commits = []
+        # head にある行だけを blame する（ファイルを空にした・末尾を削除したときは、範囲が head の行数を超える）
+        n = count_lines(git(repo, "cat-file", "blob", f"{head}:{path}", raw=True).stdout)
+        if a <= n:
+            r = git(repo, "blame", "--porcelain", "--no-textconv", "-L", f"{a},{min(b, n)}", head, "--", path, check=False)
+            if r.returncode != 0:
+                return {}, f"blame できない（{r.stderr.strip().splitlines()[-1] if r.stderr.strip() else '行範囲がファイル外'}）"
+            commits = [m.group(1) for m in re.finditer(r"^([0-9a-f]{40}) \d+ \d+(?: \d+)?$", r.stdout, re.M)]
+        for sp in spans:
+            if sp[2]:
+                commits += deleters(repo, mb, head, path, sp[3])
     else:
         commits = git(repo, "rev-list", f"{mb}..{head}", "--", path).stdout.split()
     count = {}
@@ -372,8 +413,10 @@ def check_loc(repo, head, status, changed, key, path):
     st = status.get(p)
     if st != "D" and git(repo, "cat-file", "-e", f"{head}:{p}", check=False).returncode != 0:
         return "NG", "head にこのファイルが無い（パスの書き間違いか、削除済み）"
+    if a is not None and (a < 1 or a > b):
+        return "NG", f"行範囲 {a}-{b} が不正（1 以上で、開始 ≤ 終了にする）"
     if a is not None and st != "D":
-        n = count_lines(git(repo, "show", f"{head}:{p}", raw=True).stdout)
+        n = count_lines(git(repo, "cat-file", "blob", f"{head}:{p}", raw=True).stdout)
         if b > max(n, 1):
             return "NG", f"行範囲 {a}-{b} がファイル外（{n} 行）"
     hit = overlaps(changed.get(p, []), a, b) if a is not None else []
@@ -436,7 +479,7 @@ def check_tags(a):
         print(f"warning: 一番上の {prs[-1][0]} の head がツアーの head に含まれていない", file=sys.stderr)
     status, changed = diff_index(repo, base, head)
 
-    steps = [int(n) for n in re.findall(r"^- \[[ x]\] Step (\d+):", md, flags=re.M)]
+    steps = [int(n) for n in re.findall(STEP_RE, md, flags=re.M)]
     if a.only is not None:
         steps = [k for k in steps if k == a.only]
         if not steps:
@@ -478,8 +521,9 @@ def check_tags(a):
             pr = (" " + " ".join(declared)) if declared else ""
             print(f"  {LEVEL[lv]} {TAGS[key][0]} `{path}`{pr} — {msg}")
     print(f"結果: NG {tally['NG']} / 注意 {tally['注意']} / OK {tally['OK']}")
-    if a.only is not None and not checked:
-        print(f"error: Step {a.only} の見る場所を 1 件も照合していない", file=sys.stderr)
+    if not checked:
+        where = f"Step {a.only} の" if a.only is not None else "plan.md の"
+        print(f"error: {where}見る場所を 1 件も照合していない（「- [ ] Step k:」の行と「- 見る場所:」欄の書式を確かめる）", file=sys.stderr)
         return 1
     return 1 if tally["NG"] else 0
 
@@ -533,7 +577,7 @@ def main():
 
     if a.sync:
         md = open(a.md, encoding="utf-8").read()
-        steps = [int(n) for n in re.findall(r"^- \[[ x]\] Step (\d+):", md, flags=re.M)]
+        steps = [int(n) for n in re.findall(STEP_RE, md, flags=re.M)]
         n = 0
         for k in steps:
             t, locs = sync_step(t, md, k)
@@ -551,7 +595,7 @@ def main():
 
     md = open(a.md, encoding="utf-8").read()
     md, n1 = re.subn(r"^- 現在のステップ: \d+$", f"- 現在のステップ: {a.step}", md, count=1, flags=re.M)
-    md, _ = re.subn(rf"^- \[ \] Step {a.step}:", f"- [x] Step {a.step}:", md, count=1, flags=re.M)
+    md, _ = re.subn(rf"^- \[ \] Step {a.step}([:：])", rf"- [x] Step {a.step}\1", md, count=1, flags=re.M)
     if a.status == "完了":
         md = re.sub(r"^- 状態: .*$", f"- 状態: 完了（{now}）", md, count=1, flags=re.M)
     elif re.search(r"^- 状態: 未開始$", md, flags=re.M):
@@ -561,8 +605,8 @@ def main():
     if not n1:
         print("warning: 「- 現在のステップ:」行が見つからない", file=sys.stderr)
 
-    steps = [int(n) for n in re.findall(r"^- \[[ x]\] Step (\d+):", md, flags=re.M)]
-    done = {int(n) for n in re.findall(r"^- \[x\] Step (\d+):", md, flags=re.M)}
+    steps = [int(n) for n in re.findall(STEP_RE, md, flags=re.M)]
+    done = {int(n) for n in re.findall(r"^- \[[xX]\] Step (\d+)[:：]", md, flags=re.M)}
     total = a.total_steps or len(steps) or a.step
     pct = int(round(100 * len(done) / total)) if total else 0
 
