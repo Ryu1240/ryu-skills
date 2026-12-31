@@ -198,8 +198,19 @@ else
       echo "  10 段を超えたので辿るのを止めた（$LOWER_BRANCH より下は見ていない）"; RESOLVED=no; break
     fi
     DEPTH=$((DEPTH + 1))
-    LOWER="$($GH pr list --head "$LOWER_BRANCH" --state open --json number,baseRefName --limit 1 2>/dev/null || echo '[]')"
-    LOWER_NUM="$(printf '%s' "$LOWER" | jq -r '.[0].number // ""' 2>/dev/null || true)"
+    # gh pr list --head はブランチ名だけで照合するので、フォークから出た同名ブランチの PR を除く。
+    # gh が失敗したら（レート制限・認証・ネットワーク）「PR が無い」とは言えないので、辿れなかった扱いにする
+    if ! LOWER_ALL="$($GH pr list --head "$LOWER_BRANCH" --state open --json number,baseRefName,isCrossRepository --limit 20 2>/dev/null)"; then
+      echo "  $LOWER_BRANCH: gh pr list が失敗した。下の PR があるか分からない"; RESOLVED=no; break
+    fi
+    LOWER="$(printf '%s' "$LOWER_ALL" | jq -c '[.[] | select(.isCrossRepository | not)]' 2>/dev/null || echo 'x')"
+    LOWER_COUNT="$(printf '%s' "$LOWER" | jq -r 'length' 2>/dev/null || echo '?')"
+    if [ "$LOWER_COUNT" = "?" ]; then
+      echo "  $LOWER_BRANCH: gh pr list の出力を読めない"; RESOLVED=no; break
+    elif [ "$LOWER_COUNT" -gt 1 ]; then
+      echo "  $LOWER_BRANCH: head が $LOWER_BRANCH の open な PR が $LOWER_COUNT 件ある（$(printf '%s' "$LOWER" | jq -r '[.[].number | "#\(.)"] | join(" ")')）。どれが下の段か決められない"; RESOLVED=no; break
+    fi
+    LOWER_NUM="$(printf '%s' "$LOWER" | jq -r '.[0].number // ""')"
     if [ -z "$LOWER_NUM" ]; then
       echo "  $LOWER_BRANCH: open な PR が無い。ここをスタック全体の base とする"; break
     fi
@@ -219,8 +230,14 @@ else
     LOWER_BRANCH="$(printf '%s' "$LOWER" | jq -r '.[0].baseRefName')"
   done
   BOTTOM_BASE="$LOWER_BRANCH"
-  [ "$CHAIN" = "#${PR_NUMBER:-$HEAD_REF}=$HEAD_LOCAL" ] && echo "  下に open な PR が無い（base は $BASE_REF）。スタックではない"
-  echo "aligned: $ALIGNED$([ "$ALIGNED" = no ] && echo '（ツアーを始める前にユーザーに伝える。下の PR から順に rebase で揃えてもらうか、揃っていない前提で歩くかを選んでもらう）')"
+  [ "$RESOLVED" = yes ] && [ "$CHAIN" = "#${PR_NUMBER:-$HEAD_REF}=$HEAD_LOCAL" ] && echo "  下に open な PR が無い（base は $BASE_REF）。スタックではない"
+  # 下まで辿れなかったら、見た段が揃っていても全体が揃っているとは言えない
+  [ "$RESOLVED" = no ] && [ "$ALIGNED" = yes ] && ALIGNED=unknown
+  case "$ALIGNED" in
+    no) echo "aligned: no（ツアーを始める前にユーザーに伝える。下の PR から順に rebase で揃えてもらうか、揃っていない前提で歩くかを選んでもらう）" ;;
+    unknown) echo "aligned: unknown（スタックを下まで辿れなかった。ツアーを始める前にユーザーに伝え、下の PR を確かめてもらう）" ;;
+    *) echo "aligned: yes" ;;
+  esac
   echo "chain（下から）: $CHAIN"
   # スタック全体を 1 つのツアーで歩くときの base（一番下の PR の base）。前回の実行の古い ref を指さないよう、先に消す
   STACK_BASE="refs/pr-tour/$ID/stack-base"
@@ -228,6 +245,10 @@ else
   if [ "$RESOLVED" = yes ] && git fetch -q origin "+refs/heads/$BOTTOM_BASE:$STACK_BASE" 2>/dev/null; then
     echo "stack_base: $STACK_BASE ($BOTTOM_BASE $(git rev-parse --short "$STACK_BASE"))"
     echo "stack_diff_cmd: git diff $STACK_BASE...$HEAD_LOCAL"
+    # スタック全体を 1 つのツアーで歩くときだけ使う引数。[files] / [commits] はこの PR の base 基準なので、
+    # スタック全体の変更ファイルとコミットは stack_files_cmd / stack_commits_cmd で取る
+    echo "stack_files_cmd: git diff --name-status -M $STACK_BASE...$HEAD_LOCAL"
+    echo "stack_commits_cmd: git log --no-merges --format='%h %s' $STACK_BASE..$HEAD_LOCAL"
     printf 'check_tags_args: --base %s --head %s' "$STACK_BASE" "$HEAD_LOCAL"
     for x in $CHAIN; do printf ' --pr "%s"' "$x"; done
     echo

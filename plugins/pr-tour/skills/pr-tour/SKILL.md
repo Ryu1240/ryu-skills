@@ -98,7 +98,7 @@ PR の差分はあくまで変更の「結果」であり、読み手が本当�
    git log --oneline <上の PR の head>..<下の PR の head>   # no のとき: 上に入っていないコミット
    ```
 
-   `pr-context.sh` の `[stack]` が base を辿って全段をこの形で確かめ、`aligned: yes|no` と入っていないコミットを出す（Phase 1-1 で実行するので、スタックの疑いがあれば Phase 0 のうちに実行してよい）。`no` なら、プランを作る前にユーザーに伝えて止まる。選択肢は「下から順に rebase で揃えてもらってから歩く（推奨。揃えるのは stacked-pr スキルの手順。このスキルは push しない）」「揃っていない前提で歩く（入っていないコミットが触るファイルのステップに、その旨を書く）」。結果はプランの「スタック」行に書く。
+   `pr-context.sh` の `[stack]` が base を辿って全段をこの形で確かめ、`aligned: yes|no|unknown` と入っていないコミットを出す（Phase 1-1 で実行するので、スタックの疑いがあれば Phase 0 のうちに実行してよい）。`unknown` は下まで辿れなかった（`gh pr list` の失敗、同じブランチ名の PR が複数、下の PR の fetch 失敗、10 段超え）ということで、揃っているとは言えない。`no` か `unknown` なら、プランを作る前にユーザーに伝えて止まる（`unknown` なら、辿れなかった理由の行を見せて下の PR を確かめてもらう）。`no` のとき選択肢は「下から順に rebase で揃えてもらってから歩く（推奨。揃えるのは stacked-pr スキルの手順。このスキルは push しない）」「揃っていない前提で歩く（入っていないコミットが触るファイルのステップに、その旨を書く）」。結果はプランの「スタック」行に書く。
 7. `references/output-paths.md` を Read し、保存先を決めて git 追跡外を保証する。プランは `.claude/pr-tour/pr-<番号>.md`（PR が無い場合は `branch-<ブランチ名をハイフン化>.md`）。
 8. 進行中のプランが無いか確認する（後述「再開」）。同じ PR のプランファイルが既にあれば、再開するか作り直すかを聞く。プランの最終更新が 30 分以内なら、別セッションが同じ PR を案内している最中かもしれない。同じプランファイルと Artifact を 2 セッションが交互に上書きすると、双方の記録が壊れる。`pr-context.sh` の `[plan]` 出力（更新時刻・セッション識別子・現在のステップ）を見せ、「そのセッションに任せる」「引き継ぐ」「別ファイルで作り直す」をユーザーに選ばせる。上書きは選ばれるまでしない。
 
@@ -173,11 +173,11 @@ PR の差分はあくまで変更の「結果」であり、読み手が本当�
 1. `references/plan-template.md` を Read し、その形式でプランを書く。ステップは処理の流れ順に並べる。複数の流れがあるときは「ルート A / ルート B」と分け、ルートごとに起点から終点へ並べる。差分の外から到達できない差分は、起点で「この PR の差分はまだここから呼ばれていない」ことを確かめるステップを置き、その先を公開面から内側へ降りる順で並べる。
 2. 各ステップには、見る場所（1 範囲 1 行の子箇条書きで、タグ 📖 既存 / ✏️ 変更 / 🆕 新規 / 🧪 テスト、リポジトリ相対のフルパスの `file:line`、スタックのツアーなら入った PR の `#N`、そこを見る理由。書式は `plan-template.md`。ステップの目次になる）、流れ（①②… のホップの見出し。①は前のステップから続く呼び出し元、最後は次のステップへ渡すところ）、そこで説明すること、図解の形と主張（`references/figures.md` の表で選ぶ。図にしないならその旨）、対応するテスト、敵対的レビューの指摘（届いていれば）、前後のステップとのつながり、を書く。行番号まで書くのは、読み手が解説を聞きながら自分のエディタで同じ場所を開けるようにするためで、ファイル名だけでは探し直す手間が生じる。ステップ数はルート合計で 5〜10 が目安。ビルド設定・依存定義・lint 設定の細部と、どのステップにも結びつかないテストは末尾の「補足ステップ」に寄せて、本流を細切れにしない。
 
-   見る場所を書いたら、タグを差分と照合する。スタックでは `pr-context.sh` の `check_tags_args` をそのまま渡す（`stack_base: unknown` のときは出ない。一番下の base が origin から取れないか、スタックを下まで辿れなかったので、base をユーザーに確かめてから `--base` / `--pr` を手で渡す）。
+   見る場所を書いたら、タグを差分と照合する。`--base` はツアーの差分と同じ base にする。1 つの PR だけを歩くツアー（スタックの上の PR だけでも）では `refs/pr-tour/<id>/base` を使い、`--pr` は渡さない（一番下の base と比べると、下の PR で入った行まで ✏️ を求められ、base を取り違える）。スタック全体を 1 つのツアーで歩くときだけ `pr-context.sh` の `check_tags_args` をそのまま渡し、変更ファイルとコミットも `[files]` / `[commits]`（この PR の base 基準）ではなく `stack_files_cmd` / `stack_commits_cmd` で取る（`stack_base: unknown` のときは出ない。一番下の base が origin から取れないか、スタックを下まで辿れなかったので、base をユーザーに確かめてから `--base` / `--pr` を手で渡す）。
 
    ```bash
    python3 "$SKILL/scripts/plan-step.py" <plan.md> <plan.html> --check-tags --base refs/pr-tour/<id>/base --head refs/pr-tour/<id>/head [-C <repo>]
-   python3 "$SKILL/scripts/plan-step.py" <plan.md> <plan.html> --check-tags <[stack] の check_tags_args>   # スタック
+   python3 "$SKILL/scripts/plan-step.py" <plan.md> <plan.html> --check-tags <[stack] の check_tags_args>   # スタック全体のツアー
    ```
 
    🆕 はその範囲で追加されたファイルだけ、✏️ は行範囲が変更行に掛かるものだけ、📖 は差分に無いか変更行に掛からないものだけが通る。`--pr` を渡すと、見る場所の行を入れたコミットを `git blame` で引いて、それを含む一番下の PR に割り当て、書いた `#N` と食い違えば NG にする。NG は直してから先へ進む（「既存の関数を新規として紹介した」はこの照合で防ぐ）。「注意」（帰属を書いていない、行範囲の無い変更ファイル）は理由があれば残してよい。
@@ -335,11 +335,13 @@ PR の差分はあくまで変更の「結果」であり、読み手が本当�
    `git worktree remove` が「contains modified or untracked files」で失敗したら、残っているものを見せてから判断する。
 
    ```bash
-   git -C .claude/worktrees/pr-tour-<id> status --porcelain --ignored --untracked-files=all | head -20
-   git -C .claude/worktrees/pr-tour-<id> status --porcelain --untracked-files=all | cut -c4- | cut -d/ -f1-2 | sort | uniq -c
+   W=.claude/worktrees/pr-tour-<id>
+   git -C "$W" status --porcelain --untracked-files=no                              # 1. トラッキング対象の変更（状態の種類を問わず）
+   git -C "$W" status --porcelain --untracked-files=all | grep '^??' | cut -c4- | cut -d/ -f1-2 | sort | uniq -c   # 2. 未追跡（ディレクトリ別の件数）
+   git -C "$W" status --porcelain --ignored | grep '^!!' | cut -c4- | cut -d/ -f1-2 | sort | uniq -c              # 3. 無視されているもの（参考）
    ```
 
-   残っているのがツアー中のテスト実行・サーバー起動で出来たキャッシュや依存（`.pnpm-store/`・`node_modules/`・`.next/`・`__pycache__/`・ビルド成果物など）だけで、変更されたトラッキング対象ファイル（`status` の ` M` / `M ` 行）が無いなら、「残っているのは <一覧> だけで、どれも消してよいキャッシュ」と見せたうえで `git worktree remove --force .claude/worktrees/pr-tour-<id>` で消す。ユーザーが書いたかもしれないファイルや変更されたトラッキング対象が 1 つでもあれば、`--force` は使わず、残して一覧を伝える。
+   1 が 1 行でも出たら（` M`・`M `・`MM`・`A `・`AM`・`D `・`R ` など、どの状態でも）`--force` は使わず、残して一覧を伝える。1 が空で、2 に出たものがすべてツアー中のテスト実行・サーバー起動で出来たキャッシュや依存（`.pnpm-store/`・`node_modules/`・`.next/`・`__pycache__/`・ビルド成果物など）だけなら、「残っているのは <2 の一覧> だけで、どれも消してよいキャッシュ」と見せたうえで `git worktree remove --force "$W"` で消す。2 にユーザーが書いたかもしれないファイルが 1 つでもあれば、`--force` は使わず、残して一覧を伝える。
 
 7. プランの「ツアー中に立てたもの」に残っているものの片付けを提案する。立てたサーバー・コンテナ（`docker compose ps`・`lsof -i :<ポート>` で今も動いているかを確かめる）、切り替えた本体の作業ツリーのブランチ（`git -C <本体> branch --show-current` と、元のブランチ）、作った worktree を 1 行ずつ「何が残っているか・片付けるコマンド」で並べ、どれを実行するかをユーザーに選んでもらう。実行は OK を得た分だけにし、終わったらプランの該当行に「片付け済み（HH:MM）」と書く。ブランチを戻す前は、本体の作業ツリーに未コミットの変更が無いか（`git -C <本体> status --porcelain`）を見せる。
 

@@ -165,7 +165,7 @@ def parse_locations(md, k):
         return None, []
     nxt = re.compile(r"^(?:- \[[ x]\] Step \d+:|#)", re.M).search(md, head.end())
     block = md[head.end(): nxt.start() if nxt else len(md)]
-    m = re.search(r"^([ \t]*)- 見る場所:[ \t]*(.*)$", block, re.M)
+    m = re.search(r"^([ \t]*)- 見る場所[:：][ \t]*(.*)$", block, re.M)
     if not m:
         return None, []
     indent, rest = len(m.group(1)), m.group(2).strip()
@@ -262,11 +262,26 @@ def take_deferred(md, k):
 
 # ---- --check-tags: 見る場所のタグと PR の帰属を差分と照合する ----
 
-def git(repo, *args, check=True):
-    r = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, *args], capture_output=True, text=True)
+def git(repo, *args, check=True, raw=False):
+    """git を実行する。pathspec はグロブとして解釈しない（`app/[id]/page.tsx` が `app/i/page.tsx` に当たらない）。
+    出力は UTF-8 で読み、読めないバイトは置き換える（Shift_JIS などのファイルが差分にあっても落ちない）。
+    raw=True ならバイト列のまま返す。"""
+    cmd = ["git", "--literal-pathspecs", "-c", "core.quotepath=false", "-C", repo, *args]
+    if raw:
+        r = subprocess.run(cmd, capture_output=True)
+    else:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if check and r.returncode != 0:
-        sys.exit(f"error: git {' '.join(args)}: {r.stderr.strip()}")
+        err = r.stderr.decode("utf-8", "replace") if raw else r.stderr
+        sys.exit(f"error: git {' '.join(args)}: {err.strip()}")
     return r
+
+
+def count_lines(data):
+    """git と同じ数え方の行数（\n の数。末尾に改行が無ければ 1 足す）。U+2028 や \r では区切らない。"""
+    if not data:
+        return 0
+    return data.count(b"\n") + (0 if data.endswith(b"\n") else 1)
 
 
 def is_ancestor(repo, a, b):
@@ -283,7 +298,7 @@ def split_loc(path):
 
 
 def diff_index(repo, base, head):
-    """{path: 状態}（A/M/D/R）と {path: [(開始, 終了)]}（head 側の変更行。削除だけのハンクは削除位置の前後 1 行）。
+    """{path: 状態}（A/M/D/R）と {path: [(開始, 終了, 削除だけか)]}（head 側の変更行。削除だけのハンクは削除位置の前後 1 行）。
     パスは -z で読む（空白・タブ・引用符を含むパスでもキーが揃う）。変更行はファイルごとの diff の @@ 行だけから取る
     （ハンク本文の「+++ 」で始まる追加行をファイルヘッダと取り違えない）。"""
     status, pairs = {}, []
@@ -309,27 +324,37 @@ def diff_index(repo, base, head):
             m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
             if m:
                 c, d = int(m.group(1)), int(m.group(2) or 1)
-                changed.setdefault(new, []).append((c, c + d - 1) if d else (max(c, 1), c + 1))
+                changed.setdefault(new, []).append((c, c + d - 1, False) if d else (max(c, 1), c + 1, True))
     return status, changed
 
 
 def overlaps(spans, a, b):
-    return [(x, y) for x, y in spans if x <= b and a <= y]
+    return [sp for sp in spans if sp[0] <= b and a <= sp[1]]
 
 
 def fmt_spans(spans):
-    return ", ".join(f"{x}" if x == y else f"{x}-{y}" for x, y in spans)
+    return ", ".join(f"{sp[0]}" if sp[0] == sp[1] else f"{sp[0]}-{sp[1]}" for sp in spans)
 
 
-def attribute(repo, mb, head, prs, path, a, b, st=None):
+def attribute(repo, mb, head, prs, path, a, b, st=None, spans=()):
     """見る場所の行（行が無ければファイル）を入れたコミットを、それを含む一番下の PR に割り当てる。
-    削除ファイルは head に行が無いので、そのファイルに触れたコミット（削除したコミットを含む）で割り当てる。
+    削除ファイルは削除したコミットで、削除だけのハンク（head に行が無い）は git log -L でその位置を変えたコミットで割り当てる。
     戻り値は ({PR ラベル: 行数 or コミット数}, エラー文)。"""
-    if a is not None and st != "D":
+    if st == "D":
+        commits = git(repo, "log", "--diff-filter=D", "-n1", "--format=%H", f"{mb}..{head}", "--", path).stdout.split()
+    elif a is not None:
         r = git(repo, "blame", "--porcelain", "-L", f"{a},{b}", head, "--", path, check=False)
         if r.returncode != 0:
             return {}, f"blame できない（{r.stderr.strip().splitlines()[-1] if r.stderr.strip() else '行範囲がファイル外'}）"
         commits = [m.group(1) for m in re.finditer(r"^([0-9a-f]{40}) \d+ \d+(?: \d+)?$", r.stdout, re.M)]
+        for x, y, is_del in spans:
+            if is_del:
+                # 末尾の削除は削除位置の次の行がファイルに無いので、1 行に縮めて引き直す
+                for rng in (f"{x},{y}", f"{x},{x}"):
+                    r = git(repo, "log", "-s", "--format=%H", "-L", f"{rng}:{path}", f"{mb}..{head}", check=False)
+                    if r.returncode == 0:
+                        commits += r.stdout.split()
+                        break
     else:
         commits = git(repo, "rev-list", f"{mb}..{head}", "--", path).stdout.split()
     count = {}
@@ -348,7 +373,7 @@ def check_loc(repo, head, status, changed, key, path):
     if st != "D" and git(repo, "cat-file", "-e", f"{head}:{p}", check=False).returncode != 0:
         return "NG", "head にこのファイルが無い（パスの書き間違いか、削除済み）"
     if a is not None and st != "D":
-        n = len(git(repo, "show", f"{head}:{p}").stdout.splitlines())
+        n = count_lines(git(repo, "show", f"{head}:{p}", raw=True).stdout)
         if b > max(n, 1):
             return "NG", f"行範囲 {a}-{b} がファイル外（{n} 行）"
     hit = overlaps(changed.get(p, []), a, b) if a is not None else []
@@ -391,7 +416,8 @@ LEVEL = {"OK": "OK  ", "注意": "注意", "NG": "NG  "}
 
 
 def check_tags(a):
-    repo = a.C
+    # --name-status のパスはリポジトリのルートからの相対なので、pathspec もルートで解釈させる
+    repo = git(a.C, "rev-parse", "--show-toplevel").stdout.strip()
     md = open(a.md, encoding="utf-8").read()
     base = git(repo, "rev-parse", a.base).stdout.strip()
     head = git(repo, "rev-parse", a.head).stdout.strip()
@@ -415,12 +441,17 @@ def check_tags(a):
         steps = [k for k in steps if k == a.only]
         if not steps:
             sys.exit(f"error: plan.md に Step {a.only} が無い（照合していない）")
+    checked = 0
     head_note = f"base={base[:7]} head={head[:7]}" + (" PR: " + ", ".join(f"{lb} {r[:7]}" for lb, r in prs) if prs else "")
     print(f"[check-tags] {head_note}")
     tally = {"OK": 0, "注意": 0, "NG": 0}
     for k in steps:
         locs, bad = parse_locations(md, k)
         if not locs and not bad:
+            # --only で指定したステップは照合しないと合格に見えるので NG、全体の照合では注意
+            lv = "NG" if a.only is not None else "注意"
+            print(f"Step {k}:\n  {LEVEL[lv]} 見る場所を読めない（「- 見る場所:」欄が無いか、中身が空）")
+            tally[lv] += 1
             continue
         print(f"Step {k}:")
         for r in bad:
@@ -428,9 +459,11 @@ def check_tags(a):
             tally["NG"] += 1
         for key, path, declared, _ in locs or []:
             lv, msg = check_loc(repo, head, status, changed, key, path)
+            checked += 1
             p, la, lb_ = split_loc(path)
             if prs and lv != "NG" and (p in status) and key != "📖":
-                count, err = attribute(repo, mb, head, prs, p, la, lb_, status.get(p))
+                hit = overlaps(changed.get(p, []), la, lb_) if la is not None else []
+                count, err = attribute(repo, mb, head, prs, p, la, lb_, status.get(p), hit)
                 if err:
                     lv, msg = "NG", err
                 else:
@@ -445,6 +478,9 @@ def check_tags(a):
             pr = (" " + " ".join(declared)) if declared else ""
             print(f"  {LEVEL[lv]} {TAGS[key][0]} `{path}`{pr} — {msg}")
     print(f"結果: NG {tally['NG']} / 注意 {tally['注意']} / OK {tally['OK']}")
+    if a.only is not None and not checked:
+        print(f"error: Step {a.only} の見る場所を 1 件も照合していない", file=sys.stderr)
+        return 1
     return 1 if tally["NG"] else 0
 
 
