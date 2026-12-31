@@ -303,7 +303,7 @@ def split_loc(path):
 
 
 def diff_index(repo, base, head):
-    """{path: 状態}（A/M/D/R）と {path: [(開始, 終了, 削除だけか)]}（head 側の変更行。削除だけのハンクは削除位置の前後 1 行）。
+    """{path: 状態}（A/M/D/R）、{path: [(開始, 終了, 削除だけか, head での位置)]}、{新しいパス: 旧いパス}を返す（変更行は head 側。削除だけのハンクは削除位置の前後 1 行）。
     パスは -z で読む（空白・タブ・引用符を含むパスでもキーが揃う）。変更行はファイルごとの diff の @@ 行だけから取る
     （ハンク本文の「+++ 」で始まる追加行をファイルヘッダと取り違えない）。"""
     status, pairs = {}, []
@@ -320,25 +320,15 @@ def diff_index(repo, base, head):
         status[new] = st
         pairs.append((st, old, new))
     changed = {}
-    mb = git(repo, "merge-base", base, head).stdout.strip()
     for st, old, new in pairs:
         if st == "D":
             continue
         paths = [old, new] if old != new else [new]
         out = git(repo, *DIFF0, f"{base}...{head}", "--", *paths).stdout
-        base_lines = None
         for o, ol, c, d in hunks(out):
-            if d:
-                changed.setdefault(new, []).append((c, c + d - 1, False, c, frozenset()))
-                continue
-            # 削除だけのハンクは削除位置の前後 1 行を変更行とし、head での位置（直前の行。先頭なら 0）と、
-            # 消えた base の行の中身を持つ（誰が消したかを deleters() で中身と位置から探す）
-            if base_lines is None:
-                blob = git(repo, "cat-file", "blob", f"{mb}:{old}", raw=True, check=False).stdout
-                base_lines = blob.decode("utf-8", "replace").split("\n")
-            gone = frozenset(x.strip() for x in base_lines[o - 1: o - 1 + ol] if x.strip())
-            changed.setdefault(new, []).append((max(c, 1), c + 1, True, c, gone))
-    return status, changed
+            # 削除だけのハンクは削除位置の前後 1 行を変更行とし、4 つ目に head での位置（直前の行。先頭なら 0）を持つ
+            changed.setdefault(new, []).append((c, c + d - 1, False, c) if d else (max(c, 1), c + 1, True, c))
+    return status, changed, {new: old for _, old, new in pairs}
 
 
 # 変更行を取る diff。textconv（git-crypt など）を通すと blame・行数と行番号がずれ、interHunkContext は離れたハンクをまとめる
@@ -351,62 +341,26 @@ def hunks(text):
     return [(int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1)) for m in HUNK_RE.finditer(text)]
 
 
-def to_head(repo, c, head, path_c, path, n):
+def to_head(repo, c, head, paths, n):
     """コミット c の時点の n 行目（の直後の位置）が head で何行目に当たるか。c より後の変更でずれた分を足す。
-    c の時点のパス（path_c）が head と違う（後でリネームした）ときは、両方のパスで diff を取る。"""
+    paths はリネーム前後の両方のパス。"""
     shift = 0
-    paths = [path_c, path] if path_c != path else [path]
     for o, ol, nn, nl in hunks(git(repo, *DIFF0, c, head, "--", *paths).stdout):
         if (o + ol - 1 if ol else o) <= n:
             shift += nl - ol
     return n + shift
 
 
-def file_log(repo, mb, head, path):
-    """mb..head でこのファイル（リネーム前の名前も辿る）を変えたマージ以外のコミットを、新しい順に
-    [(sha, そのコミットでのパス, [(旧開始, 旧行数, 新開始, 新行数, 消えた行, 足した行)])] で返す。
-    マージは除く（「Update branch」で下の PR を取り込んだマージは、第 1 親との差に下の PR の変更が出る）。"""
-    out = git(repo, "log", "--follow", "--no-merges", "-M", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv",
-              "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x00%H",
-              f"{mb}..{head}", "--", path).stdout
-    res = []
-    for blk in out.split("\0")[1:]:
-        lines = blk.split("\n")
-        sha, pc, hs, cur, in_hunk = lines[0].strip(), path, [], None, False
-        for ln in lines[1:]:
-            if ln.startswith("diff --git "):
-                in_hunk = False
-            elif not in_hunk and ln.startswith("+++ "):
-                x = ln[4:].rstrip("\t")
-                if x.startswith("b/"):
-                    pc = x[2:]
-            elif ln.startswith("@@"):
-                m = HUNK_RE.match(ln)
-                if m:
-                    cur = [int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1), [], []]
-                    hs.append(cur)
-                    in_hunk = True
-            elif in_hunk and cur is not None and ln and ln[0] in "-+":
-                cur[4 if ln[0] == "-" else 5].append(ln[1:].strip())
-        res.append((sha, pc, hs))
-    return res
-
-
-def deleters(repo, mb, head, path, q, gone):
-    """head で q 行目の直後（q=0 は先頭）にある削除だけのハンクを作ったコミット。
-    新しい順にファイルの履歴を辿り、head に直すと同じ位置になる削除だけのハンクで、base にあった行（gone）を
-    消したものを数える。同じ位置に base の行を足し直したコミット（削除を戻したもの）に着いたら、そこで止める
-    （それより古い削除は戻されているので数えない）。base に無い行を足して消しただけのコミットは数えない。"""
+def deleters(repo, mb, head, paths, q):
+    """head で q 行目の直後（q=0 は先頭）にある削除だけのハンクの「候補」のコミット。
+    マージ以外で、自分の diff に head に直すと同じ位置になる削除だけのハンクを持つものを選ぶ。
+    位置だけで選ぶので、削除の取り消し・足して消しただけの行・置き換えてから消した行などは見分けられない。
+    呼び出し側は、候補が書いた PR と一致しないとき NG にせず「判定できない（手で確かめる）」にする。"""
     found = []
-    for sha, pc, hs in file_log(repo, mb, head, path):
-        restored = False
-        for o, ol, nn, nl, minus, plus in hs:
-            if nl == 0 and (not gone or gone & set(minus)) and to_head(repo, sha, head, pc, path, nn) == q:
-                found.append(sha)
-            elif ol == 0 and gone and gone & set(plus) and to_head(repo, sha, head, pc, path, nn - 1) == q:
-                restored = True
-        if restored:
-            break
+    for c in git(repo, "rev-list", "--no-merges", f"{mb}..{head}", "--", *paths).stdout.split():
+        own = git(repo, *DIFF0, f"{c}^", c, "--", *paths, check=False).stdout
+        if any(nl == 0 and to_head(repo, c, head, paths, nn) == q for _, _, nn, nl in hunks(own)):
+            found.append(c)
     return found
 
 
@@ -418,10 +372,23 @@ def fmt_spans(spans):
     return ", ".join(f"{sp[0]}" if sp[0] == sp[1] else f"{sp[0]}-{sp[1]}" for sp in spans)
 
 
-def attribute(repo, mb, head, prs, path, a, b, st=None, spans=()):
+def labels_of(repo, mb, prs, commits):
+    """コミットを、それを含む一番下の PR のラベルに数える。base にあったコミットは数えない。"""
+    count = {}
+    for c in commits:
+        if is_ancestor(repo, c, mb):
+            continue
+        label = next((lb for lb, ref in prs if is_ancestor(repo, c, ref)), "（どの PR head にも無い）")
+        count[label] = count.get(label, 0) + 1
+    return count
+
+
+def attribute(repo, mb, head, prs, path, old, a, b, st=None, spans=()):
     """見る場所の行（行が無ければファイル）を入れたコミットを、それを含む一番下の PR に割り当てる。
-    削除ファイルは削除したコミットで、削除だけのハンク（head に行が無い）はその削除をしたコミット（deleters）で割り当てる。
-    戻り値は ({PR ラベル: 行数 or コミット数}, エラー文)。"""
+    戻り値は ({PR: 行数 or コミット数}, {PR: 削除の候補のコミット数}, エラー文)。
+    削除だけのハンク（head に行が無い）は blame できないので、deleters() の候補として別に返す。"""
+    paths = [old, path] if old and old != path else [path]
+    dels = []
     if st == "D":
         commits = git(repo, "log", "--no-merges", "--diff-filter=D", "-n1", "--format=%H", f"{mb}..{head}", "--", path).stdout.split()
     elif a is not None:
@@ -431,21 +398,15 @@ def attribute(repo, mb, head, prs, path, a, b, st=None, spans=()):
         if a <= n:
             r = git(repo, "blame", "--porcelain", "--no-textconv", "--no-ignore-revs-file", "-L", f"{a},{min(b, n)}", head, "--", path, check=False)
             if r.returncode != 0:
-                return {}, f"blame できない（{r.stderr.strip().splitlines()[-1] if r.stderr.strip() else '行範囲がファイル外'}）"
+                return {}, {}, f"blame できない（{r.stderr.strip().splitlines()[-1] if r.stderr.strip() else '行範囲がファイル外'}）"
             commits = [m.group(1) for m in re.finditer(r"^([0-9a-f]{40}) \d+ \d+(?: \d+)?$", r.stdout, re.M)]
         for sp in spans:
             if sp[2]:
-                commits += deleters(repo, mb, head, path, sp[3], sp[4])
+                dels += deleters(repo, mb, head, paths, sp[3])
     else:
-        # 行範囲が無いときは、リネーム前の名前で触ったコミットも数える（行範囲付きの blame と揃える）
-        commits = git(repo, "log", "--follow", "--no-merges", "--format=%H", f"{mb}..{head}", "--", path).stdout.split()
-    count = {}
-    for c in commits:
-        if is_ancestor(repo, c, mb):
-            continue  # base にあった行
-        label = next((lb for lb, ref in prs if is_ancestor(repo, c, ref)), "（どの PR head にも無い）")
-        count[label] = count.get(label, 0) + 1
-    return count, ""
+        # 行範囲が無いときは、リネーム前のパスで触ったコミットも数える（--follow は非線形の履歴で取りこぼす）
+        commits = git(repo, "rev-list", "--no-merges", f"{mb}..{head}", "--", *paths).stdout.split()
+    return labels_of(repo, mb, prs, commits), labels_of(repo, mb, prs, dels), ""
 
 
 def check_loc(repo, head, status, changed, key, path):
@@ -518,7 +479,7 @@ def check_tags(a):
                   "帰属は下の PR から順に割り当てるので、揃えてから照合し直すこと", file=sys.stderr)
     if prs and not is_ancestor(repo, prs[-1][1], head):
         print(f"warning: 一番上の {prs[-1][0]} の head がツアーの head に含まれていない", file=sys.stderr)
-    status, changed = diff_index(repo, base, head)
+    status, changed, olds = diff_index(repo, base, head)
 
     steps = [int(n) for n in re.findall(STEP_RE, md, flags=re.M)]
     if a.only is not None:
@@ -547,11 +508,25 @@ def check_tags(a):
             p, la, lb_ = split_loc(path)
             if prs and lv != "NG" and (p in status) and key != "📖":
                 hit = overlaps(changed.get(p, []), la, lb_) if la is not None else []
-                count, err = attribute(repo, mb, head, prs, p, la, lb_, status.get(p), hit)
+                count, dcount, err = attribute(repo, mb, head, prs, p, olds.get(p), la, lb_, status.get(p), hit)
+                order = [lb for lb, _ in prs] + ["（どの PR head にも無い）"]
+                has_del = any(sp[2] for sp in hit)
                 if err:
                     lv, msg = "NG", err
+                elif has_del:
+                    # 削除だけのハンクの帰属は位置だけの候補なので、書いた PR と合わなければ NG にせず手で確かめてもらう
+                    got = [x for x in order if x in count]
+                    dgot = [x for x in order if x in dcount]
+                    msg += "。入った PR: " + (", ".join(f"{x}（{count[x]} 行）" for x in got) or "なし（head にある行は base のもの）")
+                    msg += "。削除の候補: " + (", ".join(dgot) or "見つからない")
+                    if declared and not set(got) <= set(declared):
+                        lv, msg = "NG", msg + f"。書いてあるのは {' '.join(declared)}（head にある行と合わない）。直す"
+                    elif declared and set(declared) == set(got) | set(dgot):
+                        pass
+                    elif lv == "OK":
+                        lv, msg = "注意", msg + "。削除をどの PR が入れたかは判定できない（手で確かめる。git log -p で削除したコミットを見る）"
                 else:
-                    got = [x for x in [lb for lb, _ in prs] + ["（どの PR head にも無い）"] if x in count]
+                    got = [x for x in order if x in count]
                     unit = "行" if la is not None and status.get(p) != "D" else "コミット"
                     msg += "。入った PR: " + (", ".join(f"{x}（{count[x]} {unit}）" for x in got) or "なし（base の行だけ）")
                     if declared and set(declared) != set(got):
@@ -642,7 +617,8 @@ def main():
     elif re.search(r"^- 状態: 未開始$", md, flags=re.M):
         md = re.sub(r"^- 状態: 未開始$", "- 状態: 進行中", md, count=1, flags=re.M)
     md, deferred = take_deferred(md, a.step)
-    open(a.md, "w", encoding="utf-8").write(md)
+    # plan.md は HTML の処理（--figure のファイルを開くなど）が成功してから書く。先に書くと、途中で失敗したとき
+    # 先送りした論点が [x] になったまま出力されずに消える
     if not n1:
         print("warning: 「- 現在のステップ:」行が見つからない", file=sys.stderr)
 
@@ -667,6 +643,7 @@ def main():
     if not n3:
         print("warning: footer の「更新: … ／ …」が見つからない", file=sys.stderr)
     open(a.html, "w", encoding="utf-8").write(t)
+    open(a.md, "w", encoding="utf-8").write(md)
     print(f"ok step={a.step} done={len(done)}/{total} pct={pct} status={a.status}")
     if locs:
         print("\n--- チャットの「見る場所」（このまま貼る） ---")
