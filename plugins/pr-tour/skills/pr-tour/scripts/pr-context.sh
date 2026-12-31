@@ -198,6 +198,12 @@ else
       echo "  10 段を超えたので辿るのを止めた（$LOWER_BRANCH より下は見ていない）"; RESOLVED=no; break
     fi
     DEPTH=$((DEPTH + 1))
+    # 長く生きる統合ブランチ（git-flow の develop、release/* など）は、その上の PR がスタックでなくても
+    # develop → main のリリース PR が開いていることがある。段にせず、ここをスタック全体の base にする
+    case "$LOWER_BRANCH" in
+      develop|development|dev|staging|trunk|master|main|release|release/*|releases/*|hotfix/*)
+        echo "  $LOWER_BRANCH: 統合ブランチとみなして段にしない。ここをスタック全体の base とする（実はスタックの段なら、ユーザーに確かめる）"; break ;;
+    esac
     # gh pr list --head はブランチ名だけで照合するので、フォークから出た同名ブランチの PR を除く。
     # gh が失敗したら（レート制限・認証・ネットワーク）「PR が無い」とは言えないので、辿れなかった扱いにする
     if ! LOWER_ALL="$($GH pr list --head "$LOWER_BRANCH" --state open --json number,baseRefName,isCrossRepository --limit 20 2>/dev/null)"; then
