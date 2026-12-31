@@ -423,6 +423,14 @@
     word-break: break-all;
     overflow-wrap: anywhere;
   }
+  .step .files .loc .pr {
+    flex: none;
+    font-size: 11px;
+    color: var(--muted);
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 0 6px;
+  }
   .step .files .loc .why {
     flex: 1 1 14em;
   }
@@ -947,7 +955,8 @@
                            <div class="num">1</div>
                            <div class="title">ステップ名<span class="star">⭐</span></div>
                            <div class="files"></div>（中身は書かない。plan-step.py --sync がプランの「見る場所」から作る:
-                             <div class="loc"><span class="tag ctx">📖 既存</span><code>path:12-20</code><span class="why">何のために見るか</span></div>）
+                             <div class="loc"><span class="tag ctx">📖 既存</span><code>path:12-20</code><span class="pr">#22</span><span class="why">何のために見るか</span></div>。
+                             span.pr はスタックのツアーで見る場所に入った PR を書いたときだけ付く）
                            <div class="desc"><b>説明:</b> 2〜3 行</div>
                            <div class="tests"><b>テスト:</b> 🧪 tests/... の '...'／なし</div>
                            <div class="findings"><b>指摘:</b> 🔍 #2 CONFIRMED path:57 …／レビュー進行中</div>（指摘が無いステップでは省く）

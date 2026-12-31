@@ -19,6 +19,10 @@ Markdown（正）と HTML（俯瞰）の 2 ファイルを毎ステップ手で�
   # このテンプレートより前に作った HTML に、見る場所・拡大表示・パスのコピーの仕組みを差し込むとき（再開時など）
   python3 plan-step.py <plan.md> <plan.html> --upgrade
 
+  # 見る場所のタグ（📖/✏️/🆕/🧪）と PR の帰属を差分と照合するとき（プランを書いた後と、各ステップの見る場所を確定した後）
+  python3 plan-step.py <plan.md> <plan.html> --check-tags --base <ref> --head <ref> \
+      [--pr "#21=<#21 の head ref>" --pr "#22=<#22 の head ref>" ...] [--only k] [-C <repo>]
+
 やること:
   --step k
     1. plan.md の「- 現在のステップ:」を k に、「- [ ] Step k:」を「- [x] Step k:」にする
@@ -27,6 +31,8 @@ Markdown（正）と HTML（俯瞰）の 2 ファイルを毎ステップ手で�
     3. 進捗率は [x] の数 / 全ステップ数。footer の「更新: … ／ 現在: …」を書き換える
     4. Step k の「見る場所」を HTML に反映して「確定」の印を付け、チャットにそのまま貼る
        「### 見る場所」の Markdown を標準出力に出す
+    5. plan.md の「## 先送りした論点」にある「- [ ] Step k で回収: …」を標準出力に出して [x] にする
+       （そのステップの冒頭で回収する論点）
   --annotate m
     plan.md の現在位置と [x]、HTML の done / current と進捗率には触れず、#step-m だけを更新する
     （見る場所も同期する。「確定」の印は変えない）
@@ -36,12 +42,22 @@ Markdown（正）と HTML（俯瞰）の 2 ファイルを毎ステップ手で�
     - 見る場所:
       - 📖 `src/routes/orders.ts:12-20` — ルートとハンドラの結線
       - ✏️ `src/handlers/cancel-order.ts:88-95` — 入力検証の追加
+      - 🆕 `web/src/lib/cart-draft.ts:1-40` #23 — スタックのツアーでは、パスの後ろに入った PR を書く
     タグは 📖 既存 / ✏️ 変更 / 🆕 新規 / 🧪 テスト。旧書式（1 行に「 / 」区切り、理由は（）書き）も読む。
     読めない行は warning を出し、そのステップの HTML の見る場所は変えない
   共通（#step-N の <details class="explain"> の中身）
     --figure があれば図の部分だけを差し替える（1 ステップ 2 枚まで。並べて渡す）。--findings / --topics は既存の箇条書きに追記する
     （同じ文言は重ねない）。指定しなかった部分（既存の図・指摘・論点）はそのまま残す
   --status 完了 なら plan.md の状態を完了にし、HTML の current を外して footer を完了表記にする
+  --check-tags
+    plan.md の全ステップ（--only k なら Step k だけ）の見る場所を、git diff <base>...<head> と機械的に照合する。
+      🆕 その範囲で追加されたファイルだけ
+      ✏️ その範囲で変更されたファイルで、行範囲が変更行（ハンクの + 行・削除位置）に掛かるものだけ
+      📖 差分に無いファイル、または変更行に掛からない行範囲だけ
+      🧪 その範囲で追加・変更されたファイルだけ
+    --pr を下の PR から順に渡すと、差分に掛かる見る場所ごとに、その行がどの PR で入ったか
+    （git blame の各コミットを、それを含む一番下の PR head に割り当てる）を出し、書いた #N と食い違えば NG にする。
+    NG が 1 件でもあれば終了コード 1。plan.md と HTML には触れない
   --upgrade
     assets/plan-view.html の id="pr-tour-*" の <style> / <script> をすべて plan.html に差し込む（既にあれば
     差し替える）。plan.md・ステップの状態・図には触れない。何度実行しても結果は同じ
@@ -53,6 +69,7 @@ import argparse
 import datetime as dt
 import html
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -64,7 +81,7 @@ MAX_FIGURES = 2
 
 # 見る場所のタグ: 絵文字 → (表示, class, 語)
 TAGS = {"📖": ("📖", "ctx", "既存"), "✏": ("✏️", "mod", "変更"), "🆕": ("🆕", "new", "新規"), "🧪": ("🧪", "test", "テスト")}
-LOC_RE = re.compile(r"^(📖|✏\ufe0f?|🆕|🧪)\s*`([^`]+)`\s*(?:(?:—|–|：|:|-)\s*(.+?)|（(.+?)）|\((.+?)\))?\s*$")
+LOC_RE = re.compile(r"^(📖|✏\ufe0f?|🆕|🧪)\s*`([^`]+)`\s*((?:#\d+[\s,、]*)+)?\s*(?:(?:—|–|：|:|-)\s*(.+?)|（(.+?)）|\((.+?)\))?\s*$")
 OLD_SPLIT = re.compile(r"\s*(?:/|、)\s*(?=(?:📖|✏|🆕|🧪))")
 
 
@@ -141,7 +158,7 @@ def inline(s):
 
 
 def parse_locations(md, k):
-    """plan.md の Step k の「見る場所」を [(タグ, パス, 説明)] で返す。欄が無ければ None。
+    """plan.md の Step k の「見る場所」を [(タグ, パス, (PR, ...), 説明)] で返す。欄が無ければ None。
     2 つ目の戻り値は読めなかった行。"""
     head = re.search(rf"^- \[[ x]\] Step {k}:.*$", md, re.M)
     if not head:
@@ -170,8 +187,9 @@ def parse_locations(md, k):
             bad.append(r)
             continue
         key = "✏" if x.group(1).startswith("✏") else x.group(1)
-        why = next((g for g in x.group(3, 4, 5) if g), "")
-        locs.append((key, x.group(2), why.strip()))
+        prs = tuple(re.findall(r"#\d+", x.group(3) or ""))
+        why = next((g for g in x.group(4, 5, 6) if g), "")
+        locs.append((key, x.group(2), prs, why.strip()))
     return locs, bad
 
 
@@ -194,10 +212,11 @@ def sync_files(t, k, locs, confirm=False):
     aend = t.find("</article>", am.end())
     aend = aend if aend >= 0 else len(t)
     rows = []
-    for key, path, why in locs:
+    for key, path, prs, why in locs:
         emoji, cls, word = TAGS[key]
+        p = f'<span class="pr">{" ".join(prs)}</span>' if prs else ""
         w = f'<span class="why">{inline(why)}</span>' if why else ""
-        rows.append(f'<div class="loc"><span class="tag {cls}">{emoji} {word}</span><code>{html.escape(path)}</code>{w}</div>')
+        rows.append(f'<div class="loc"><span class="tag {cls}">{emoji} {word}</span><code>{html.escape(path)}</code>{p}{w}</div>')
     fm = re.compile(r'<div class="files"([^>]*)>').search(t, am.end(), aend)
     keep = confirm or bool(fm and "data-confirmed" in fm.group(1))
     block = f'<div class="files"{" data-confirmed" if keep else ""}>\n' + "\n".join(rows) + "\n</div>"
@@ -224,9 +243,188 @@ def sync_step(t, md, k, confirm=False):
 
 def chat_block(locs):
     lines = ["### 見る場所"]
-    for key, path, why in locs:
-        lines.append(f"- {TAGS[key][0]} `{path}`" + (f" — {why}" if why else ""))
+    for key, path, prs, why in locs:
+        lines.append(f"- {TAGS[key][0]} `{path}`" + (" " + " ".join(prs) if prs else "") + (f" — {why}" if why else ""))
     return "\n".join(lines)
+
+
+def take_deferred(md, k):
+    """「## 先送りした論点」の「- [ ] Step k で回収: …」を返し、[x] にした md を返す。"""
+    sec = re.search(r"^## 先送りした論点[^\n]*\n(.*?)(?=^## |\Z)", md, re.S | re.M)
+    if not sec:
+        return md, []
+    # 「Step k:」と書くとステップの行と見分けられないので、「Step k で回収:」と書く
+    pat = re.compile(rf"^(\s*)- \[ \] Step {k} で回収: (.+)$", re.M)
+    items = [m.group(2).strip() for m in pat.finditer(sec.group(1))]
+    body = pat.sub(lambda m: f"{m.group(1)}- [x] Step {k} で回収: {m.group(2)}", sec.group(1))
+    return md[: sec.start(1)] + body + md[sec.end(1):], items
+
+
+# ---- --check-tags: 見る場所のタグと PR の帰属を差分と照合する ----
+
+def git(repo, *args, check=True):
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        sys.exit(f"error: git {' '.join(args)}: {r.stderr.strip()}")
+    return r
+
+
+def is_ancestor(repo, a, b):
+    return git(repo, "merge-base", "--is-ancestor", a, b, check=False).returncode == 0
+
+
+def split_loc(path):
+    """`path:12-20` → (path, 12, 20)。行が無ければ (path, None, None)。"""
+    m = re.match(r"^(.+?):(\d+)(?:-(\d+))?$", path)
+    if not m:
+        return path, None, None
+    a = int(m.group(2))
+    return m.group(1), a, int(m.group(3) or a)
+
+
+def diff_index(repo, base, head):
+    """{path: 状態}（A/M/D/R）と {path: [(開始, 終了)]}（head 側の変更行。削除だけのハンクは削除位置の前後 1 行）。"""
+    status = {}
+    for line in git(repo, "diff", "--name-status", "-M", f"{base}...{head}").stdout.splitlines():
+        cols = line.split("\t")
+        status[cols[-1]] = cols[0][0]
+    changed, cur = {}, None
+    for line in git(repo, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", f"{base}...{head}").stdout.splitlines():
+        if line.startswith("+++ "):
+            cur = None if line[4:] == "/dev/null" else line[4:].removeprefix("b/")
+        elif line.startswith("@@") and cur:
+            m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)
+            c, d = int(m.group(1)), int(m.group(2) or 1)
+            changed.setdefault(cur, []).append((c, c + d - 1) if d else (max(c, 1), c + 1))
+    return status, changed
+
+
+def overlaps(spans, a, b):
+    return [(x, y) for x, y in spans if x <= b and a <= y]
+
+
+def fmt_spans(spans):
+    return ", ".join(f"{x}" if x == y else f"{x}-{y}" for x, y in spans)
+
+
+def attribute(repo, mb, head, prs, path, a, b):
+    """見る場所の行（行が無ければファイル）を入れたコミットを、それを含む一番下の PR に割り当てる。
+    戻り値は ({PR ラベル: 行数 or コミット数}, エラー文)。"""
+    if a is not None:
+        r = git(repo, "blame", "--porcelain", "-L", f"{a},{b}", head, "--", path, check=False)
+        if r.returncode != 0:
+            return {}, f"blame できない（{r.stderr.strip().splitlines()[-1] if r.stderr.strip() else '行範囲がファイル外'}）"
+        commits = [m.group(1) for m in re.finditer(r"^([0-9a-f]{40}) \d+ \d+(?: \d+)?$", r.stdout, re.M)]
+    else:
+        commits = git(repo, "rev-list", f"{mb}..{head}", "--", path).stdout.split()
+    count = {}
+    for c in commits:
+        if is_ancestor(repo, c, mb):
+            continue  # base にあった行
+        label = next((lb for lb, ref in prs if is_ancestor(repo, c, ref)), "（どの PR head にも無い）")
+        count[label] = count.get(label, 0) + 1
+    return count, ""
+
+
+def check_loc(repo, head, status, changed, key, path):
+    """タグの照合。(レベル, 説明)。レベルは OK / 注意 / NG。"""
+    p, a, b = split_loc(path)
+    st = status.get(p)
+    if st != "D" and git(repo, "cat-file", "-e", f"{head}:{p}", check=False).returncode != 0:
+        return "NG", "head にこのファイルが無い（パスの書き間違いか、削除済み）"
+    if a is not None and st != "D":
+        n = git(repo, "show", f"{head}:{p}").stdout.count("\n")
+        if b > max(n, 1):
+            return "NG", f"行範囲 {a}-{b} がファイル外（{n} 行）"
+    hit = overlaps(changed.get(p, []), a, b) if a is not None else []
+    word = {"A": "追加", "M": "変更", "R": "リネーム", "D": "削除"}.get(st, "差分なし")
+    if key == "🆕":
+        if st == "A":
+            return "OK", "この範囲で追加されたファイル"
+        return "NG", f"追加ファイルではない（{word}）。{'✏️' if st else '📖'} にする"
+    if key == "✏":
+        if st is None:
+            return "NG", "この範囲の差分に無い。📖 にする"
+        if st == "A":
+            return "NG", "この範囲で追加されたファイル。🆕 にする"
+        if st == "D" or a is None:
+            return ("OK" if st == "D" else "注意"), f"{word}（行範囲なしなので変更行との照合は省略）"
+        if not hit:
+            near = fmt_spans(changed.get(p, [])[:4])
+            return "NG", f"行範囲 {a}-{b} に変更行が無い（変更行: {near or 'なし'}）。📖 にするか行範囲を直す"
+        return "OK", f"変更行 {fmt_spans(hit)} に掛かる"
+    if key == "📖":
+        if st == "A":
+            return "NG", "この範囲で追加されたファイル。🆕 にする"
+        if st and a is None:
+            return "注意", f"ファイルは{word}されている。変更の無い行範囲を書くか ✏️ にする"
+        if hit:
+            return "NG", f"変更行 {fmt_spans(hit)} を含む。✏️ にするか行範囲を直す"
+        return "OK", "差分なし" if not st else f"変更行に掛からない（ファイルは{word}）"
+    if key == "🧪":
+        if st is None:
+            return "NG", "この範囲の差分に無いテスト。📖 にする"
+        return "OK", f"テストの{word}"
+    return "NG", "不明なタグ"
+
+
+LEVEL = {"OK": "OK  ", "注意": "注意", "NG": "NG  "}
+
+
+def check_tags(a):
+    repo = a.C
+    md = open(a.md, encoding="utf-8").read()
+    base = git(repo, "rev-parse", a.base).stdout.strip()
+    head = git(repo, "rev-parse", a.head).stdout.strip()
+    mb = git(repo, "merge-base", base, head).stdout.strip()
+    prs = []
+    for x in a.pr:
+        lb, _, ref = x.partition("=")
+        if not re.fullmatch(r"#\d+", lb) or not ref:
+            sys.exit(f'error: --pr は "#21=<head ref>" の形で渡す: {x}')
+        prs.append((lb, git(repo, "rev-parse", ref).stdout.strip()))
+    for (lb, ref), (ub, uref) in zip(prs, prs[1:]):
+        if not is_ancestor(repo, ref, uref):
+            print(f"warning: {lb} の head {ref[:7]} が {ub} の head {uref[:7]} に含まれていない（スタックが揃っていない）。"
+                  "帰属は下の PR から順に割り当てるので、揃えてから照合し直すこと", file=sys.stderr)
+    if prs and not is_ancestor(repo, prs[-1][1], head):
+        print(f"warning: 一番上の {prs[-1][0]} の head がツアーの head に含まれていない", file=sys.stderr)
+    status, changed = diff_index(repo, base, head)
+
+    steps = [int(n) for n in re.findall(r"^- \[[ x]\] Step (\d+):", md, flags=re.M)]
+    if a.only is not None:
+        steps = [k for k in steps if k == a.only]
+    head_note = f"base={base[:7]} head={head[:7]}" + (" PR: " + ", ".join(f"{lb} {r[:7]}" for lb, r in prs) if prs else "")
+    print(f"[check-tags] {head_note}")
+    tally = {"OK": 0, "注意": 0, "NG": 0}
+    for k in steps:
+        locs, bad = parse_locations(md, k)
+        if not locs and not bad:
+            continue
+        print(f"Step {k}:")
+        for r in bad:
+            print(f"  {LEVEL['NG']} 読めない行: {r}")
+            tally["NG"] += 1
+        for key, path, declared, _ in locs or []:
+            lv, msg = check_loc(repo, head, status, changed, key, path)
+            p, la, lb_ = split_loc(path)
+            if prs and lv != "NG" and (p in status) and key != "📖":
+                count, err = attribute(repo, mb, head, prs, p, la, lb_)
+                if err:
+                    lv, msg = "NG", err
+                else:
+                    got = [x for x in [lb for lb, _ in prs] + ["（どの PR head にも無い）"] if x in count]
+                    unit = "行" if la is not None else "コミット"
+                    msg += "。入った PR: " + (", ".join(f"{x}（{count[x]} {unit}）" for x in got) or "なし（base の行だけ）")
+                    if declared and set(declared) != set(got):
+                        lv, msg = "NG", msg + f"。書いてあるのは {' '.join(declared)}。直す"
+                    elif not declared and got and lv == "OK":
+                        lv, msg = "注意", msg + "。パスの後ろに " + " ".join(g for g in got if g.startswith("#")) + " を書く"
+            tally[lv] += 1
+            pr = (" " + " ".join(declared)) if declared else ""
+            print(f"  {LEVEL[lv]} {TAGS[key][0]} `{path}`{pr} — {msg}")
+    print(f"結果: NG {tally['NG']} / 注意 {tally['注意']} / OK {tally['OK']}")
+    return 1 if tally["NG"] else 0
 
 
 def set_class(t, k, cls):
@@ -242,6 +440,12 @@ def main():
     g.add_argument("--annotate", type=int, help="現在位置を変えずに追記するステップ")
     g.add_argument("--sync", action="store_true", help="全ステップの見る場所を plan.md から HTML に反映する")
     g.add_argument("--upgrade", action="store_true", help="見る場所・拡大表示・パスのコピーの仕組みをテンプレートから差し込む")
+    g.add_argument("--check-tags", action="store_true", help="見る場所のタグと PR の帰属を git diff と照合する")
+    ap.add_argument("--base", help="--check-tags: 比較の base（ref か SHA）")
+    ap.add_argument("--head", help="--check-tags: 比較の head（ref か SHA）")
+    ap.add_argument("--pr", action="append", default=[], help='--check-tags: "#21=<head ref>"。スタックの下の PR から順に繰り返す')
+    ap.add_argument("--only", type=int, help="--check-tags: このステップだけ照合する")
+    ap.add_argument("-C", default=".", help="--check-tags: git を実行するリポジトリ")
     ap.add_argument("--figure", nargs="+", help=f"fig.py の出力 HTML ファイル。{MAX_FIGURES} 枚まで")
     ap.add_argument("--topics", nargs="*", default=[])
     ap.add_argument("--findings", nargs="*", default=[], help="code-review の指摘。1 件 1 引数")
@@ -252,6 +456,11 @@ def main():
         ap.error("--status 完了 は --step と一緒に使う")
     if a.figure and len(a.figure) > MAX_FIGURES:
         ap.error(f"図は 1 ステップ {MAX_FIGURES} 枚まで（渡されたのは {len(a.figure)} 枚）")
+
+    if a.check_tags:
+        if not (a.base and a.head):
+            ap.error("--check-tags には --base と --head が要る")
+        sys.exit(check_tags(a))
 
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     t = open(a.html, encoding="utf-8").read()
@@ -290,6 +499,7 @@ def main():
         md = re.sub(r"^- 状態: .*$", f"- 状態: 完了（{now}）", md, count=1, flags=re.M)
     elif re.search(r"^- 状態: 未開始$", md, flags=re.M):
         md = re.sub(r"^- 状態: 未開始$", "- 状態: 進行中", md, count=1, flags=re.M)
+    md, deferred = take_deferred(md, a.step)
     open(a.md, "w", encoding="utf-8").write(md)
     if not n1:
         print("warning: 「- 現在のステップ:」行が見つからない", file=sys.stderr)
@@ -319,6 +529,10 @@ def main():
     if locs:
         print("\n--- チャットの「見る場所」（このまま貼る） ---")
         print(chat_block(locs))
+    if deferred:
+        print("\n--- 先送りした論点（このステップの冒頭で回収する。plan.md では [x] にした） ---")
+        for x in deferred:
+            print(f"- {x}")
 
 
 if __name__ == "__main__":

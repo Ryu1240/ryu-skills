@@ -12,6 +12,8 @@
 # 出力の見方:
 #   [meta]    PR 番号・タイトル・URL・base/head・SHA・作業ツリーとの一致
 #   [plan]    既存プランの有無（更新時刻・セッション・記録 head とのズレ）
+#   [stack]   base が既定ブランチでないとき、下の PR を辿って各 head が上の head に含まれるか（aligned: yes|no）、
+#             スタック全体の base（stack_base）と、plan-step.py --check-tags に渡す引数（check_tags_args）
 #   [body]    PR 本文（先頭 40 行）
 #   [commits] head 側のコミット（merge-base 以降）
 #   [files]   レイヤー順に並べた変更ファイル。列は  レイヤー<TAB>状態<TAB>+追加/-削除<TAB>パス
@@ -166,6 +168,63 @@ if [ -f "$PLAN" ]; then
   fi
 else
   echo "existing: なし"
+fi
+echo
+
+# スタック PR（base が既定ブランチでない）では、下の PR の head が上の PR の head に含まれていないと、
+# ツアーの head に下の PR の後からの修正（レビュー対応など）が入っておらず、マージされるコードと食い違う。
+# merge-async も「linear descendant でない」で失敗する。base を辿って各段を git merge-base --is-ancestor で確かめる。
+echo "[stack]"
+if [ "$STATE" = "MERGED" ]; then
+  echo "skip: マージ済み PR（揃いの確認は open なスタックだけ）"
+elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+  echo "none: base が既定ブランチ（$DEFAULT_BRANCH）。スタックではない"
+elif [ -z "$GH" ]; then
+  echo "unknown: gh が無いので下の PR を辿れない。base ブランチ $BASE_REF の先端が head に含まれるかだけ見る"
+  if git merge-base --is-ancestor "$BASE_LOCAL" "$HEAD_LOCAL"; then
+    echo "  $BASE_REF ⊂ head: yes"
+  else
+    echo "  $BASE_REF ⊂ head: no（$BASE_REF にあって head に無いコミット $(git rev-list --count "$HEAD_LOCAL..$BASE_LOCAL") 件）"
+    git log --format='    %h %s' "$HEAD_LOCAL..$BASE_LOCAL" | head -10
+    echo "  aligned: no"
+  fi
+else
+  UPPER_LABEL="#${PR_NUMBER:-$HEAD_REF}"; UPPER_REF="$HEAD_LOCAL"; LOWER_BRANCH="$BASE_REF"
+  CHAIN="$UPPER_LABEL=$HEAD_LOCAL"; ALIGNED=yes; BOTTOM_BASE=""; DEPTH=0
+  while [ "$LOWER_BRANCH" != "$DEFAULT_BRANCH" ] && [ "$DEPTH" -lt 10 ]; do
+    DEPTH=$((DEPTH + 1))
+    LOWER="$($GH pr list --head "$LOWER_BRANCH" --state open --json number,baseRefName --limit 1 2>/dev/null || echo '[]')"
+    LOWER_NUM="$(printf '%s' "$LOWER" | jq -r '.[0].number // ""')"
+    LOWER_REF="refs/pr-tour/$ID/stack/${LOWER_NUM:-$(printf '%s' "$LOWER_BRANCH" | tr '/' '-')}"
+    if ! git fetch -q origin "+refs/heads/$LOWER_BRANCH:$LOWER_REF" 2>/dev/null; then
+      echo "  ${LOWER_BRANCH}: origin に無い（下の PR はマージ・削除済みかもしれない）"; BOTTOM_BASE="$LOWER_BRANCH"; break
+    fi
+    LABEL="#${LOWER_NUM:-$LOWER_BRANCH}"
+    if git merge-base --is-ancestor "$LOWER_REF" "$UPPER_REF"; then
+      echo "  $LABEL ($LOWER_BRANCH $(git rev-parse --short "$LOWER_REF")) ⊂ $UPPER_LABEL: yes"
+    else
+      ALIGNED=no
+      echo "  $LABEL ($LOWER_BRANCH $(git rev-parse --short "$LOWER_REF")) ⊂ $UPPER_LABEL: no（$LABEL にあって $UPPER_LABEL に無いコミット $(git rev-list --count "$UPPER_REF..$LOWER_REF") 件）"
+      git log --format='    %h %s' "$UPPER_REF..$LOWER_REF" | head -10
+    fi
+    CHAIN="$LABEL=$LOWER_REF $CHAIN"
+    if [ -z "$LOWER_NUM" ]; then
+      echo "  $LOWER_BRANCH: open な PR が無い。ここで辿るのを止める"; BOTTOM_BASE="$LOWER_BRANCH"; break
+    fi
+    UPPER_LABEL="$LABEL"; UPPER_REF="$LOWER_REF"
+    LOWER_BRANCH="$(printf '%s' "$LOWER" | jq -r '.[0].baseRefName')"
+  done
+  BOTTOM_BASE="${BOTTOM_BASE:-$LOWER_BRANCH}"
+  echo "aligned: $ALIGNED$([ "$ALIGNED" = no ] && echo '（ツアーを始める前にユーザーに伝える。下の PR から順に rebase で揃えてもらうか、揃っていない前提で歩くかを選んでもらう）')"
+  echo "chain（下から）: $CHAIN"
+  # スタック全体を 1 つのツアーで歩くときの base（一番下の PR の base）
+  if git fetch -q origin "+refs/heads/$BOTTOM_BASE:refs/pr-tour/$ID/stack-base" 2>/dev/null; then
+    echo "stack_base: refs/pr-tour/$ID/stack-base ($BOTTOM_BASE $(git rev-parse --short "refs/pr-tour/$ID/stack-base"))"
+    echo "stack_diff_cmd: git diff refs/pr-tour/$ID/stack-base...$HEAD_LOCAL"
+  fi
+  printf 'check_tags_args: --base refs/pr-tour/%s/stack-base --head %s' "$ID" "$HEAD_LOCAL"
+  for x in $CHAIN; do printf ' --pr "%s"' "$x"; done
+  echo
 fi
 echo
 

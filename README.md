@@ -213,14 +213,14 @@ Rails/RSpec backend + Vue/Vitest frontend の**モノレポ**向け。1 スキ�
 
 ### `pr-tour`（`/pr-tour`）
 
-TDD 系とは独立した、**PR を理解するための**スキルです（skill 名が衝突しないので TDD 系プラグインと同時に有効化できます）。差分の外にある起点（ルーティング・画面・cron・ジョブの起動元）を探し、起点から差分を貫く案内プランを Markdown と視覚ビューで保存・公開してから、1 ターン 1 ステップで「見る場所 / ここは何をしている場所か / 変更点 / なぜ / 対応するテスト / 次へのつながり」を解説します。詳細は [`plugins/pr-tour/README.md`](plugins/pr-tour/README.md) を参照。
+TDD 系とは独立した、**PR を理解するための**スキルです（skill 名が衝突しないので TDD 系プラグインと同時に有効化できます）。差分の外にある起点（ルーティング・画面・cron・ジョブの起動元）を探し、起点から差分を貫く案内プランを Markdown と視覚ビューで保存・公開してから、1 ターン 1 ステップで、起点からの番号付きホップ（何が来て・何をして・どこへ渡すか。差分・なぜ・テストはそのホップに添える）として解説します。見る場所のタグとスタック PR の帰属は差分と照合し、スタックの揃いはツアー前に確かめます。詳細は [`plugins/pr-tour/README.md`](plugins/pr-tour/README.md) を参照。
 
 > [!WARNING]
 > 公式マーケットプレースの **`code-review` プラグイン（別物）** は PR に `gh pr comment` で公開コメントを投稿します。pr-tour はレビュー結果を手元に返す effort 付きの `code-review` スキルを併走させる前提で、判別できないときは起動しませんが、公式プラグインを入れている環境ではツアー前に無効化を推奨します。
 
 - **[pr-tour](plugins/pr-tour/skills/pr-tour/SKILL.md)** — 本体。対象の解決 → 全体把握 → 起点の探索 → テスト対応 → プラン承認 → 1 ステップずつ解説 → 完了。effort 付き `code-review` があればバックグラウンドで並走させ、指摘を該当ステップに添える。
 - **[references/](plugins/pr-tour/skills/pr-tour/references/)** — 起点の辿り方、プランの書式、code-review の並走、テストの実測、保存先、レビューコメント下書き。
-- **[scripts/](plugins/pr-tour/skills/pr-tour/scripts/)** — base/head の fetch と変更ファイルのレイヤー分類、プランと視覚ビューの同時更新、図解用 SVG ヘルパー。
+- **[scripts/](plugins/pr-tour/skills/pr-tour/scripts/)** — base/head の fetch と変更ファイルのレイヤー分類・スタックの揃いの確認、プランと視覚ビューの同時更新・見る場所のタグの照合、図解用 SVG ヘルパー。
 
 ### `stacked-pr`（`/stacked-pr`）
 
