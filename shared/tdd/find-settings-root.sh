@@ -13,7 +13,7 @@
 #   1. 探し始めるディレクトリ（既定はカレント）からリポジトリのルートまで上へ辿り、
 #      .claude/skills/_shared-tdd/project-settings.md の先頭の <!-- tdd-plugin: <名前> --> が
 #      このプラグインのものを探す。最も近いものを使う。別のプラグインの設定は読まずに飛ばす
-#   2. 上に無ければ、リポジトリの中の git が見ているファイル（追跡中と、無視されていない未追跡。何も無ければ無視されているものも）から探し、
+#   2. 上に無ければ、リポジトリの中の git が見ているファイル（追跡中と、無視されていない未追跡。このプラグインのものが無ければ無視されているものも）から探し、
 #      このプラグインのものを候補（candidate）として出す。作業ディレクトリの祖先ではないので、黙っては使わない
 #      （同じプラグインを別のスタックで使っているだけかもしれない）。git の管理下でなければ下は探さない
 #
@@ -36,7 +36,14 @@ WORKFLOW=""
 START_ARG="$PWD"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --workflow) WORKFLOW="${2:-}"; [ $# -ge 2 ] && shift 2 || shift ;;
+    --workflow)
+      WORKFLOW="${2:-}"
+      # 値の無い --workflow を黙って通常の探索にしない（別のスタックの設定を返してしまう）
+      if [ -z "$WORKFLOW" ] || [ "${WORKFLOW#-}" != "$WORKFLOW" ]; then
+        echo "error: --workflow にワークフロー ID が無い" >&2
+        exit 64
+      fi
+      shift 2 ;;
     *) START_ARG="$1"; shift ;;
   esac
 done
@@ -172,8 +179,8 @@ scan_down() {
 }
 if [ "$IN_GIT" = 1 ]; then
   scan_down
-  # 何も見つからなければ、ignore された場所（.claude/ を丸ごと ignore しているリポジトリなど）も見る
-  if [ "${#MINE[@]}" -eq 0 ] && [ "${#OTHERS[@]}" -eq 0 ] && [ "${#UNMARKED[@]}" -eq 0 ]; then
+  # このプラグインの設定が見つからなければ、ignore された場所（.claude/ を丸ごと ignore しているリポジトリなど）も見る
+  if [ "${#MINE[@]}" -eq 0 ]; then
     scan_down ignored
   fi
 fi

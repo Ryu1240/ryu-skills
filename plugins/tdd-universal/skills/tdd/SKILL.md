@@ -54,9 +54,9 @@ examples:
 ### 0-0. 設定ルートを決める
 
 `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT`（絶対パス）と `settings_root`（リポジトリのルートからの相対）を決める。
-- 引数がワークフロー ID（`tdd-YYYYMMDD-HHMMSS`）なら `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal --workflow <id>`。ワークフロー JSON の置き場所から決まるので、別の作業ディレクトリから再開しても見つかる。見つからなければ（exit 6）ID を確かめてもらう（停止）。`unmarked:`（exit 4）なら、JSON はあるがそこの設定に印が無い（この仕組みより前の設定）ので、下の `unmarked:` と同じく確かめる（印を足すのを断られても、このワークフローには使ってよい）
+- 引数がワークフロー ID（`tdd-YYYYMMDD-HHMMSS`）なら `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal --workflow <id>`。ワークフロー JSON の置き場所から決まるので、別の作業ディレクトリから再開しても見つかる。見つからなければ（exit 6）ID を確かめてもらう（停止）。`unmarked:`（exit 4）なら、JSON はあるがそこの設定に印が無い（この仕組みより前の設定）ので、下の `unmarked:` と同じく確かめる（印は必須。足すのを断られたら続行しない）
 - それ以外は `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal`。作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-universal`）の設定を使い、別のプラグインの設定（`other:`）は読まない
-- `none` なら下の 1（不在）へ。`candidate:` は別の場所にあるこのプラグインの設定なので、候補を見せて「どれを使うか / このスタック用に bootstrap するか」を聞く（停止）。印の無い設定（`unmarked:`）は見出しを見せて確かめる（停止）。「このプラグインのものではない」と答えられたら、bootstrap に進むときにその答えも渡す
+- `none` なら下の 1（不在）へ。`candidate:` は別の場所にあるこのプラグインの設定なので、候補を見せて「どれを使うか / このスタック用に bootstrap するか」を聞く（停止）。印の無い設定（`unmarked:`）は見出しを見せて確かめる（停止）。このプラグインのものなら 1 行目に印を足してから続ける（印は必須。断られたら続行しない。印が無いと、ワークフロー ID から探すフェーズスキルが毎回止まる）。「このプラグインのものではない」と答えられたら、bootstrap に進むときにその答えも渡す
 
 引数解析・以降のすべてのフェーズに先立って実行する。`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
 
