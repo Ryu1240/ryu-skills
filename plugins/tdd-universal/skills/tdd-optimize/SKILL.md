@@ -4,6 +4,7 @@ description: TDD 完了後のテストを、独立性を保ったまま最適化
 argument-hint: <workflow_id_or_test_file_path> [test_file_path]
 model: opus
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
   - Read
   - Write
   - Edit
@@ -17,14 +18,14 @@ examples:
     description: Standalone mode - optimize a single test file
 ---
 
-> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal` で決める（`/tdd-universal:tdd` の文脈には頼らない）。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
 
 TDD 完了後のテスト最適化。テストの独立性を保ったまま、重複セットアップ・冗長アサーション・類似ケースを集約し、実行速度と可読性を上げる。
 
 > このスキルは承認後にファイルを編集する（`agent: Explore` を付けない — Explore は Write/Edit を持たず、承認後の適用が空振りする）。
 
 ## 共通契約
-このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
+このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd-universal:tdd` から続けて呼ばれた場合は読み込み済み。
 - `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（テスト実行コマンド・独立性の担保方法・言語固有の慣習）/ `state-machine.md`
 
 ## モード判定

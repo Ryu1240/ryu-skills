@@ -3,6 +3,7 @@ name: tdd-project-settings-update
 description: tdd-nextjs スキル群の共通設定 .claude/skills/_shared-tdd/project-settings.md を自然言語指示で調整・追記・修正するスキル。「tdd（の設定）に〜を覚えさせて」「project-settings に追記して」「TDD スキルの共通設定を更新・調整して」「テスト実行コマンド／置き場の方針／API モック方針／不変条件の記載を直して」など、TDD スキル群の挙動を規定する共通設定の変更依頼が来たら、直接ファイルを編集せずこのスキルを使う（diff 提案と承認を挟むため）。初回生成は tdd-bootstrap、恒常的な微調整はこのスキルが担う。
 argument-hint: <update-instructions>
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
   - Read
   - Edit
   - Write
@@ -20,7 +21,7 @@ examples:
     description: 不変条件の変更（警告付き追加確認あり）
 ---
 
-> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-nextjs --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-nextjs` で決める（`/tdd-nextjs:tdd` の文脈には頼らない）。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
 
 tdd-nextjs の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd-commit / tdd-coverage-review / tdd-optimize / tdd-evacuator / tdd-workflow-update）が参照する単一情報源 `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を、自然言語の指示から安全に更新する。
 
@@ -31,7 +32,7 @@ tdd-nextjs の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd
 ## 前提チェック
 
 1. 指示（`$ARGUMENTS`）が非空。空なら「何を変更しますか？」と確認して中断。
-2. カレントリポジトリに `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が存在する。無ければ「まだ bootstrap されていません。`/tdd-bootstrap` で生成してください」と案内して中断。
+2. カレントリポジトリに `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が存在する。無ければ「まだ bootstrap されていません。`/tdd-nextjs:tdd-bootstrap` で生成してください」と案内して中断。
 
 ## Step 1: 現状読込
 

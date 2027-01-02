@@ -66,7 +66,7 @@
 
 ### 必須キー（計画フェーズ完了＝これらが揃っていること）
 
-`schema_version, workflow_id, status, task_title, task_content, task_source, target_module,
+`schema_version, workflow_id, settings_root, status, task_title, task_content, task_source, target_module,
 target_files, patterns, user_instructions, run_mode, cycle_plan, total_cycles, current_cycle,
 todo_task_id, completed_cycles, created_at, updated_at`
 

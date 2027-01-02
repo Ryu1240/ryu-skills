@@ -4,6 +4,7 @@ description: あらゆる言語・テストフレームワーク向けの TDD �
 argument-hint: <task_url_or_text_or_workflow_id>[ -- <additional_instructions>] [--phase=red|green|refactor|commit|coverage-review|optimize] [--auto|--phase-stop]
 model: opus
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
   - Skill
   - ToolSearch
   - TaskCreate
@@ -32,7 +33,7 @@ examples:
     description: 一気通貫モードで実行（承認ゲートは Claude が代行レビュー、逸脱時のみ停止）
 ---
 
-> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal` で決める（`/tdd-universal:tdd` の文脈には頼らない）。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
 
 任意の言語・テストフレームワークのプロジェクトに対して、完全な TDD ワークフロー（Plan → Red→Green→Refactor→Commit → Coverage Review → Optimize）を実行する。
 
@@ -51,10 +52,10 @@ examples:
 
 ### 0-0. 設定ルートを決める
 
-`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT` を決める（`bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal`）。
-作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-universal`）の設定を使い、別のプラグインの設定（`other:`）は読まない。
-`none` なら下の 1（不在）へ、`ambiguous:` なら候補を見せて選んでもらう（停止）、印の無い設定（`unmarked:`）なら見出しを見せて確かめる。
-再開（`/tdd {workflow_id}`）のときも、まずここで決めてから `$TDD_ROOT/.claude/tdd-workflow/` のワークフロー JSON を探す。JSON の `settings_root` と食い違えば、JSON の値を正として理由を一言伝える。
+`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT`（絶対パス）と `settings_root`（リポジトリのルートからの相対）を決める。
+- 引数がワークフロー ID（`tdd-YYYYMMDD-HHMMSS`）なら `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal --workflow <id>`。ワークフロー JSON の置き場所から決まるので、別の作業ディレクトリから再開しても見つかる。見つからなければ ID を確かめてもらう（停止）
+- それ以外は `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal`。作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-universal`）の設定を使い、別のプラグインの設定（`other:`）は読まない
+- `none` なら下の 1（不在）へ。`candidate:` は別の場所にあるこのプラグインの設定なので、候補を見せて「どれを使うか / このスタック用に bootstrap するか」を聞く（停止）。印の無い設定（`unmarked:`）は見出しを見せて確かめる（停止）。「このプラグインのものではない」と答えられたら、bootstrap に進むときにその答えも渡す
 
 引数解析・以降のすべてのフェーズに先立って実行する。`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
 
@@ -64,7 +65,7 @@ examples:
    このプロジェクト用の TDD 設定を生成しますか？（検出できない項目は対話でお伺いします）
    [y] /tdd-bootstrap を実行 / [n] 中断
    ```
-   - `[y]` → `Skill(tdd-bootstrap)` を起動。完了後に Phase 0 から再実行。
+   - `[y]` → `Skill(tdd-universal:tdd-bootstrap)` を起動。完了後に Phase 0 から再実行。
    - `[n]` → 中断（Phase 1 以降へは進まない）。
 
 2. 未設定テンプレートのまま: 内容に `{{` を含むプレースホルダが残っていれば「未 bootstrap」と判定。
@@ -73,13 +74,13 @@ examples:
    残り: {未設定の項目名を列挙}
    [y] /tdd-bootstrap を実行して埋める / [n] 中断
    ```
-   - `[y]` → `Skill(tdd-bootstrap)` 起動。完了後 Phase 0 から再実行。
+   - `[y]` → `Skill(tdd-universal:tdd-bootstrap)` 起動。完了後 Phase 0 から再実行。
    - `[n]` → 中断。プレースホルダが残った状態で Phase 1 以降へは進まない（テストコマンドが不明なため空振りする）。
 
 3. 設定済み（`{{` が残っていない）→ そのまま引数解析へ進む。
 
 ### Phase 0-b: 必須項目の検証（設定済みでも実施）
-`{{TEST_ONE_CASE}}` / `{{TEST_ONE_FILE}}` に相当するテスト実行コマンドが実際に書かれていることを確認する。欠けていれば `/tdd-project-settings-update` での追記を案内して停止（state-machine 停止条件#8）。
+`{{TEST_ONE_CASE}}` / `{{TEST_ONE_FILE}}` に相当するテスト実行コマンドが実際に書かれていることを確認する。欠けていれば `/tdd-universal:tdd-project-settings-update` での追記を案内して停止（state-machine 停止条件#8）。
 
 > `--phase=...` 指定時も Phase 0 は実行する（コマンドの参照解決に project-settings が必要なため）。
 
@@ -155,7 +156,7 @@ project-settings の「テスト配置と命名規則」に従い、Grep/Glob �
 
 ### 3-3. ワークフロー JSON の確定書き込み
 `workflow-schema.md` の正準スキーマで `$TDD_ROOT/.claude/tdd-workflow/workflow-{workflow_id}.json` を Write（必須キー全部 + `status:"planning_done"` + `run_mode` + `current_cycle:1` + `completed_cycles:[]`）。
-`settings_root` には Phase 0 で決めた `$TDD_ROOT`（リポジトリのルートからの相対。ルートなら `"."`）を書く。
+`settings_root` には Phase 0 で決めた `settings_root`（スクリプトの `root:`。リポジトリのルートからの相対で、ルートなら `"."`）を書く（必須キー）。
 Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycles` と一致することを確かめる。欠けていれば計画完了としない。
 
 ### 3-4. 計画の承認（停止）
@@ -174,25 +175,25 @@ Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycl
 `state-machine.md` の遷移表・モード・承認ゲートに従う。
 
 ### 4-1. 復元
-同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証する。`current_cycle` で次サイクル特定。`run_mode` 取得（引数で上書き指定があれば更新保存）。`todo_task_id` で TaskGet。未完了が無ければ Phase 5 へ。
+同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd-universal:tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証する。`current_cycle` で次サイクル特定。`run_mode` 取得（引数で上書き指定があれば更新保存）。`todo_task_id` で TaskGet。未完了が無ければ Phase 5 へ。
 再開したワークフローが `status:"planning_done"` のまま（`completed_cycles` が空）なら、計画が承認済みかを JSON からは判別できないので、Phase 4 に入る前に 3-4 の承認をもう一度出す。
 再開時に `current-cycle.json` が残っていれば、サイクルの途中で中断している。Red からやり直さず、その `phase` の続きから 4-2 に入る（`red` → 承認ゲート①、`green` → Evac(plan)、`refactor` → Evac(review) → 承認ゲート②）。ただし `refactor` で、tdd-commit の「0. 中断からの再開判定」に当てはまる（コミットまで済んでいる）なら、Evac(review) と承認ゲート②は飛ばして tdd-commit から続ける（承認済みの内容はすでにコミットされている）。
 
 ### 4-2. サイクル実行（state-machine #2〜#8）
 引数は `{workflow_id}`：
-1. Red: `Skill(tdd-red, "{workflow_id}")` → テスト追加・失敗確認・`current-cycle.json` 作成。→ 承認ゲート①（state-machine 準拠）。
-2. Green: `Skill(tdd-green, "{workflow_id}")` → 最小実装・pass。（自動）
-3. Evac(plan): `Skill(tdd-evacuator, "{workflow_id} --mode=plan")` → 提示のみ。（自動）
-4. Refactor: `Skill(tdd-refactor, "{workflow_id}")` → 品質改善・pass維持。（自動）
-5. Evac(review): `Skill(tdd-evacuator, "{workflow_id} --mode=review")` → 評価提示。→ 承認ゲート②。
-6. Commit: `Skill(tdd-commit, "{workflow_id}")` → コミット・`completed_cycles` 追記・`current-cycle.json` 削除。
+1. Red: `Skill(tdd-universal:tdd-red, "{workflow_id}")` → テスト追加・失敗確認・`current-cycle.json` 作成。→ 承認ゲート①（state-machine 準拠）。
+2. Green: `Skill(tdd-universal:tdd-green, "{workflow_id}")` → 最小実装・pass。（自動）
+3. Evac(plan): `Skill(tdd-universal:tdd-evacuator, "{workflow_id} --mode=plan")` → 提示のみ。（自動）
+4. Refactor: `Skill(tdd-universal:tdd-refactor, "{workflow_id}")` → 品質改善・pass維持。（自動）
+5. Evac(review): `Skill(tdd-universal:tdd-evacuator, "{workflow_id} --mode=review")` → 評価提示。→ 承認ゲート②。
+6. Commit: `Skill(tdd-universal:tdd-commit, "{workflow_id}")` → コミット・`completed_cycles` 追記・`current-cycle.json` 削除。
 
 ### 4-3. Commit 検証ゲート（必須）
 `git log -1 --format="%H"` が空でない / `completed_cycles` 末尾 `commit` が一致・`current_cycle`+1 / `current-cycle.json` 不在、を確認。失敗なら tdd-commit 再実行を指示し中断。
 
 ### 4-4. サイクル境界（停止 or 継続）
 TaskUpdate で完了サイクルを `[x]`。`run_mode` に従う：
-- `phase-stop`: まず `Skill(tdd-evacuator, "{workflow_id} --mode=boundary")` で次サイクル以降の追加テスト提案を取得し、提案リストとともに停止して提示：
+- `phase-stop`: まず `Skill(tdd-universal:tdd-evacuator, "{workflow_id} --mode=boundary")` で次サイクル以降の追加テスト提案を取得し、提案リストとともに停止して提示：
   ```
   ✅ Commit {sha} / 進捗 {current_cycle-1}/{total_cycles}
 
@@ -211,10 +212,10 @@ TaskUpdate で完了サイクルを `[x]`。`run_mode` に従う：
 ---
 
 ## Phase 5: Coverage Review
-`Skill(tdd-coverage-review, "{workflow_id}")`。テスト種別×カテゴリの網羅性を分析し不足を追加・コミット、`coverage_review` 記録。（自動遷移。早期終了後こそ実行）
+`Skill(tdd-universal:tdd-coverage-review, "{workflow_id}")`。テスト種別×カテゴリの網羅性を分析し不足を追加・コミット、`coverage_review` 記録。（自動遷移。早期終了後こそ実行）
 
 ## Phase 5b: Optimize
-`Skill(tdd-optimize, "{workflow_id}")`（assess→analyze→plan→承認→execute→独立性検証）。
+`Skill(tdd-universal:tdd-optimize, "{workflow_id}")`（assess→analyze→plan→承認→execute→独立性検証）。
 
 ## Phase 6: 完了 + アーカイブ
 - 完了サマリ表示。`status` を `"done"`、`updated_at` 更新。
@@ -225,7 +226,7 @@ TaskUpdate で完了サイクルを `[x]`。`run_mode` に従う：
 
 ## エラーハンドリング
 - Notion 取得失敗: 原因を提示し自由テキスト再起動を案内、中断。
-- project-settings にコマンドが無い: 推測で補わず `/tdd-project-settings-update` を案内して停止（停止条件#8）。
+- project-settings にコマンドが無い: 推測で補わず `/tdd-universal:tdd-project-settings-update` を案内して停止（停止条件#8）。
 - フェーズスキル失敗: `[r]再実行 / [s]保存して一時停止 / [q]Coverage Review へ`。状態は保存済みで再開可能。
 - 状態 JSON 不整合: state-machine の停止条件に該当。修正方法を提示して中断。
 

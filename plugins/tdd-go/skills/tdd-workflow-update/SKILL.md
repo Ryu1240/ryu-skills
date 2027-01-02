@@ -3,6 +3,7 @@ name: tdd-workflow-update
 description: 進行中の TDD ワークフロー JSON を自然言語の指示で更新する（未消化サイクルの追加・削除・修正、run_mode の切替など）。完了済みサイクルと進行中サイクルは保護する。「サイクルを追加して」「ここから一気通貫で」と頼まれたときに使う。
 argument-hint: <workflow_id> <update-instructions>
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
   - Read
   - Write
   - Edit
@@ -19,12 +20,12 @@ examples:
     description: run_mode を auto に切替
 ---
 
-> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go` で決める（`/tdd-go:tdd` の文脈には頼らない）。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
 
 進行中の shipment-api TDD ワークフロー JSON を自然言語の指示で動的に更新する。未消化部分のみ書き換え、進行中サイクル・完了済みサイクルは保護する。
 
 ## 共通契約
-このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
+このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd-go:tdd` から続けて呼ばれた場合は読み込み済み。
 - `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md`（正準スキーマ・キー名固定・保護対象/編集対象の定義）
 - `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`
 
@@ -36,7 +37,7 @@ examples:
 | `user_instructions`（追記マージ） | `current_cycle` |
 | `run_mode`（`phase-stop`↔`auto`） | `created_at` / `total_cycles`（cycle 追加/削除時のみ ±1 可） |
 | `task_content`（明示指示時のみ。旧値を `task_content_history[]` に append） | 完了済み `cycle_plan` エントリ / `commit` |
-| `patterns`（既存コード再観察で更新が必要な場合のみ。例: `test_package` / `assert_lib` の訂正） | 別ファイル `current-cycle.json`（常に read-only） / `schema_version` / `workflow_id` |
+| `patterns`（既存コード再観察で更新が必要な場合のみ。例: `test_package` / `assert_lib` の訂正） | 別ファイル `current-cycle.json`（常に read-only） / `schema_version` / `workflow_id` / `settings_root` |
 | `updated_at`（毎回更新） | |
 
 ## Step 1: 検証
@@ -52,7 +53,7 @@ examples:
 - 修正: 該当の `title`/`kind` を書換。
 diff を提示（編集内容 + 保護対象を明示）。
 
-> テスト実行コマンドやレイヤー構成の変更指示（`make test` に変えたい、integration タグを付けたい、等）は workflow ではなく共通設定の話。`/tdd-project-settings-update` を案内する（このスキルでは扱わない）。
+> テスト実行コマンドやレイヤー構成の変更指示（`make test` に変えたい、integration タグを付けたい、等）は workflow ではなく共通設定の話。`/tdd-go:tdd-project-settings-update` を案内する（このスキルでは扱わない）。
 
 ## Step 4: 承認ゲート（必須）
 AskUserQuestion で `[適用] / [キャンセル] / [部分適用]`。[適用] のときのみ Step 5。[部分適用] は変更ごとに再質問。[キャンセル] は何も書かず終了。

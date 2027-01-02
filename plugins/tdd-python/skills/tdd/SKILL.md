@@ -4,6 +4,7 @@ description: Python + pytest + pydantic 向けの TDD オーケストレータ�
 argument-hint: <task_url_or_text_or_workflow_id>[ -- <additional_instructions>] [--phase=red|green|refactor|commit|coverage-review|optimize] [--auto|--phase-stop]
 model: opus
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
   - Skill
   - ToolSearch
   - TaskCreate
@@ -35,7 +36,7 @@ examples:
     description: 進行中ワークフローを tdd-workflow-update サブスキルで動的更新してから継続
 ---
 
-> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python` で決める（`/tdd-python:tdd` の文脈には頼らない）。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
 
 `taskcli` リポジトリの `taskcli` パッケージに対して、完全な TDD ワークフロー
 （Plan → Red→Green→Refactor→Commit サイクル → Coverage Review → Optimize）を実行する。
@@ -55,10 +56,10 @@ examples:
 
 ### 0-0. 設定ルートを決める
 
-`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT` を決める（`bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python`）。
-作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-python`）の設定を使い、別のプラグインの設定（`other:`）は読まない。
-`none` なら下の 1（不在）へ、`ambiguous:` なら候補を見せて選んでもらう（停止）、印の無い設定（`unmarked:`）なら見出しを見せて確かめる。
-再開（`/tdd {workflow_id}`）のときも、まずここで決めてから `$TDD_ROOT/.claude/tdd-workflow/` のワークフロー JSON を探す。JSON の `settings_root` と食い違えば、JSON の値を正として理由を一言伝える。
+`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT`（絶対パス）と `settings_root`（リポジトリのルートからの相対）を決める。
+- 引数がワークフロー ID（`tdd-YYYYMMDD-HHMMSS`）なら `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python --workflow <id>`。ワークフロー JSON の置き場所から決まるので、別の作業ディレクトリから再開しても見つかる。見つからなければ ID を確かめてもらう（停止）
+- それ以外は `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python`。作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-python`）の設定を使い、別のプラグインの設定（`other:`）は読まない
+- `none` なら下の 1（不在）へ。`candidate:` は別の場所にあるこのプラグインの設定なので、候補を見せて「どれを使うか / このスタック用に bootstrap するか」を聞く（停止）。印の無い設定（`unmarked:`）は見出しを見せて確かめる（停止）。「このプラグインのものではない」と答えられたら、bootstrap に進むときにその答えも渡す
 
 引数解析・以降のすべてのフェーズに先立って実行する。`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
 
@@ -68,7 +69,7 @@ examples:
    このプロジェクト用の TDD 設定を生成しますか？
    [y] /tdd-bootstrap を実行 / [n] 中断
    ```
-   - `[y]` → `Skill(tdd-bootstrap)` を起動。完了後に Phase 0 から再実行。
+   - `[y]` → `Skill(tdd-python:tdd-bootstrap)` を起動。完了後に Phase 0 から再実行。
    - `[n]` → 中断（Phase 1 以降へは進まない）。
 
 2. サンプル設定のまま: 内容に `taskcli` というパッケージ名が含まれていれば「サンプル既定値」と判定。
@@ -77,7 +78,7 @@ examples:
    このプロジェクト用に書き換えますか？
    [y] /tdd-bootstrap を実行 / [s] このまま続行 / [n] 中断
    ```
-   - `[y]` → `Skill(tdd-bootstrap)` 起動。完了後 Phase 0 から再実行。
+   - `[y]` → `Skill(tdd-python:tdd-bootstrap)` 起動。完了後 Phase 0 から再実行。
    - `[s]` → 警告を残したまま引数解析へ進む（既定値ベースで動作。テスト計画が空振りする可能性あり）。
    - `[n]` → 中断。
 
@@ -165,7 +166,7 @@ examples:
 
 ### 3-3. ワークフロー JSON の確定書き込み
 `workflow-schema.md` の正準スキーマに従い `$TDD_ROOT/.claude/tdd-workflow/workflow-{workflow_id}.json` を Write する。
-`settings_root` には Phase 0 で決めた `$TDD_ROOT`（リポジトリのルートからの相対。ルートなら `"."`）を書く。
+`settings_root` には Phase 0 で決めた `settings_root`（スクリプトの `root:`。リポジトリのルートからの相対で、ルートなら `"."`）を書く（必須キー）。
 必須キーをすべて埋める（`schema_version:1`, `status:"planning_done"`, `run_mode`, `cycle_plan`, `total_cycles`,
 `current_cycle:1`, `todo_task_id`, `completed_cycles:[]`, `created_at`, `updated_at` 等）。
 Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycles` と一致することを確かめる。欠けていれば計画完了としない。
@@ -184,7 +185,7 @@ Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycl
 `state-machine.md` の遷移表・モード（`run_mode`）・承認ゲートに従う。
 
 ### 4-1. 復元
-同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証する。`current_cycle` で次サイクルを特定。`run_mode` を取得（引数で上書き指定があれば更新して保存）。
+同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd-python:tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証する。`current_cycle` で次サイクルを特定。`run_mode` を取得（引数で上書き指定があれば更新して保存）。
 `todo_task_id` で TODO を TaskGet。未完了サイクルが無ければ Phase 5 へ。
 再開したワークフローが `status:"planning_done"` のまま（`completed_cycles` が空）なら、計画が承認済みかを JSON からは判別できないので、Phase 4 に入る前に 3-4 の承認をもう一度出す。
 再開時に `current-cycle.json` が残っていれば、サイクルの途中で中断している。Red からやり直さず、その `phase` の続きから 4-2 に入る（`red` → 承認ゲート①、`green` → Evac(plan)、`refactor` → Evac(review) → 承認ゲート②）。ただし `refactor` で、tdd-commit の「0. 中断からの再開判定」に当てはまる（コミットまで済んでいる）なら、Evac(review) と承認ゲート②は飛ばして tdd-commit から続ける（承認済みの内容はすでにコミットされている）。
@@ -192,14 +193,14 @@ Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycl
 ### 4-2. サイクル実行（state-machine 表 #2〜#8）
 各サイクルで以下を呼ぶ。引数は `{workflow_id}`：
 
-1. Red: `Skill(tdd-red, "{workflow_id}")` → テスト追加・失敗確認・`current-cycle.json` 作成。
+1. Red: `Skill(tdd-python:tdd-red, "{workflow_id}")` → テスト追加・失敗確認・`current-cycle.json` 作成。
    → 承認ゲート①: state-machine に従う。`phase-stop` は停止してテストコードを提示・承認待ち。`auto` は代行レビュー（整合なら継続、逸脱で停止）。
-2. Green: `Skill(tdd-green, "{workflow_id}")` → 最小実装・pass。（自動遷移）
-3. Evac(plan): `Skill(tdd-evacuator, "{workflow_id} --mode=plan")` → 提示のみ。（自動遷移）
-4. Refactor: `Skill(tdd-refactor, "{workflow_id}")` → 品質改善・pass維持。（自動遷移）
-5. Evac(review): `Skill(tdd-evacuator, "{workflow_id} --mode=review")` → 評価提示。
+2. Green: `Skill(tdd-python:tdd-green, "{workflow_id}")` → 最小実装・pass。（自動遷移）
+3. Evac(plan): `Skill(tdd-python:tdd-evacuator, "{workflow_id} --mode=plan")` → 提示のみ。（自動遷移）
+4. Refactor: `Skill(tdd-python:tdd-refactor, "{workflow_id}")` → 品質改善・pass維持。（自動遷移）
+5. Evac(review): `Skill(tdd-python:tdd-evacuator, "{workflow_id} --mode=review")` → 評価提示。
    → 承認ゲート②: state-machine に従う。`phase-stop` は停止して Refactor 結果を承認待ち。`auto` は代行レビュー。
-6. Commit: `Skill(tdd-commit, "{workflow_id}")` → コミット・`completed_cycles` 追記・`current-cycle.json` 削除。
+6. Commit: `Skill(tdd-python:tdd-commit, "{workflow_id}")` → コミット・`completed_cycles` 追記・`current-cycle.json` 削除。
 
 ### 4-3. Commit 検証ゲート（必須）
 tdd-commit 後に Bash/Read で検証（すべて pass で先へ。失敗なら tdd-commit 再実行を指示して中断）：
@@ -209,7 +210,7 @@ tdd-commit 後に Bash/Read で検証（すべて pass で先へ。失敗なら 
 
 ### 4-4. サイクル境界（停止 or 継続）
 TaskUpdate で完了サイクルを `[x]`。次の挙動は `run_mode` に従う：
-- `phase-stop`: まず `Skill(tdd-evacuator, "{workflow_id} --mode=boundary")` で次サイクル以降の追加テスト提案を取得し、提案リストとともに停止して提示：
+- `phase-stop`: まず `Skill(tdd-python:tdd-evacuator, "{workflow_id} --mode=boundary")` で次サイクル以降の追加テスト提案を取得し、提案リストとともに停止して提示：
   ```
   ✅ Commit {commit_sha} / 進捗 {current_cycle-1}/{total_cycles}
 
@@ -229,11 +230,11 @@ TaskUpdate で完了サイクルを `[x]`。次の挙動は `run_mode` に従う
 ---
 
 ## Phase 5: Coverage Review
-`Skill(tdd-coverage-review, "{workflow_id}")`。モデル×カテゴリ網羅性を分析し不足テストを追加・コミット、`coverage_review` を記録。（自動遷移）
+`Skill(tdd-python:tdd-coverage-review, "{workflow_id}")`。モデル×カテゴリ網羅性を分析し不足テストを追加・コミット、`coverage_review` を記録。（自動遷移）
 早期終了（[q]）後こそ価値が高いので省略しない。
 
 ## Phase 5b: Optimize
-`Skill(tdd-optimize, "{workflow_id}")`（assess→analyze→plan→承認→execute→独立性検証）。テスト最適化は承認後に適用。
+`Skill(tdd-python:tdd-optimize, "{workflow_id}")`（assess→analyze→plan→承認→execute→独立性検証）。テスト最適化は承認後に適用。
 > 担保重複（セマンティック重複）の整理が必要なら、別途 `tdd-coverage-overlap` を手動で実行（CI 常用しない単発作業）。
 
 ## Phase 6: 完了 + アーカイブ

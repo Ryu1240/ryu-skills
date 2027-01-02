@@ -3,6 +3,7 @@ name: tdd-green
 description: TDD の Green フェーズ。Red で追加した失敗テストを通す最小限の Rails 実装を書く。通常は /tdd から呼ばれる。
 argument-hint: <workflow_id>
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
   - Read
   - Write
   - Edit
@@ -17,18 +18,18 @@ examples:
     description: Execute Green phase for the current cycle
 ---
 
-> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rails --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rails` で決める（`/tdd-rails:tdd` の文脈には頼らない）。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
 
 TDD の Green フェーズ。今サイクルのテストを通す最小限の実装のみを追加する。
 
 ## 共通契約
-このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
+このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd-rails:tdd` から続けて呼ばれた場合は読み込み済み。
 - `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（不変条件）/ `workflow-schema.md` / `state-machine.md`
 
 > 最小実装（不変条件）: テストを通す最小限のみ。N+1対策・共通化・抽出・複雑なロジックは Refactor で。
 
 ## 入口ゲート
-`current-cycle.json` を Read。`phase=="red"` かつ `updated_at` 非空。違反なら `/tdd-red {id}` 案内し中断。
+`current-cycle.json` を Read。`phase=="red"` かつ `updated_at` 非空。違反なら `/tdd-rails:tdd-red {id}` 案内し中断。
 
 ## 1. 要件抽出
 `current-cycle.json` の `error_type` と `test_file_path`（Read）から、不足実装（route/controller/model/column/service）を特定。
@@ -58,4 +59,4 @@ TDD の Green フェーズ。今サイクルのテストを通す最小限の実
 
 ## 注意（sales-hub 固有・落とすと壊す）
 - i18n キーは `config/locales/ja.yml` を直接編集して追加する。
-- `current-cycle.json` 不在: `/tdd-red {id}` 案内し中断。
+- `current-cycle.json` 不在: `/tdd-rails:tdd-red {id}` 案内し中断。

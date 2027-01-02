@@ -118,8 +118,9 @@ internal/domain/      … 型・sentinel error。何にも依存しない
 設定は設定ルート `$TDD_ROOT` の `.claude/skills/_shared-tdd/` に置きます（既定はリポジトリのルート）。ワークフローの状態も `$TDD_ROOT/.claude/tdd-workflow/` に書きます。`project-settings.md` の 1 行目の `<!-- tdd-plugin: tdd-go -->` で、どのプラグインの設定かを見分けます。
 
 - モノレポでスタックごとに別の tdd-* プラグインを使うとき（例: `backend/` に tdd-go、`frontend/` に tdd-nextjs）、`/tdd-bootstrap` はルートに別のプラグインの設定があれば上書きせず、このスタックのディレクトリ（例: `frontend/.claude/skills/_shared-tdd/`）に置く案を出します
-- `/tdd` は作業ディレクトリから上へ辿って最も近い、このプラグインの設定を使います。別のプラグインの設定は読みません。上に無ければリポジトリの下を探します
+- `/tdd` は作業ディレクトリから上へ辿って最も近い、このプラグインの設定を使います。別のプラグインの設定は読みません。上に無ければリポジトリの中を探し、見つかった設定を使うかどうかを確かめます（黙っては使いません）
 - パスとテスト実行コマンドは `$TDD_ROOT` を起点に書き、`cd "$TDD_ROOT" && …` で実行します
+- 別の tdd-* プラグインと一緒に有効にしても、フェーズのスキルは `tdd-go:tdd-red` のようにプラグイン名を付けて呼びます
 - この仕組みより前に作った設定（1 行目に印が無いもの）は、`/tdd` が初回に確かめてから印を足します
 
 詳しくは [`skills/tdd/references/settings-root.md`](skills/tdd/references/settings-root.md)。
