@@ -4,6 +4,8 @@ description: Rails + RSpec バックエンド向けの TDD オーケストレー
 argument-hint: <task_url_or_text_or_workflow_id>[ -- <additional_instructions>] [--phase=red|green|refactor|commit|coverage-review|optimize] [--auto|--phase-stop]
 model: opus
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Skill
   - ToolSearch
   - TaskCreate
@@ -32,37 +34,46 @@ examples:
     description: 一気通貫モードで実行（承認ゲートは Claude が代行レビュー、逸脱時のみ停止）
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rails --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rails` で決める（`/tdd-rails:tdd` の文脈には頼らない）。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
+
 sales-hub に対して、完全な TDD ワークフロー（Plan → Red→Green→Refactor→Commit → Coverage Review → Optimize）を実行する。
 
 ## 共通契約（単一情報源）
 起動時に Read する。以降のフェーズスキルは同じセッション内でこの内容を使い回す。
-- `.claude/skills/_shared-tdd/project-settings.md` — Rails/RSpec・パス・テストコマンド・不変条件・CI/hook
-- `.claude/skills/_shared-tdd/workflow-schema.md` — 状態 JSON の正準スキーマ（キー名固定）
-- `.claude/skills/_shared-tdd/state-machine.md` — フェーズ遷移・2モード・承認ゲート・停止条件
-- `.claude/skills/_shared-tdd/commit-convention.md` — コミット規約・署名・hook 準拠
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` — Rails/RSpec・パス・テストコマンド・不変条件・CI/hook
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md` — 状態 JSON の正準スキーマ（キー名固定）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/state-machine.md` — フェーズ遷移・2モード・承認ゲート・停止条件
+- `$TDD_ROOT/.claude/skills/_shared-tdd/commit-convention.md` — コミット規約・署名・hook 準拠
 
 ---
 
 ## Phase 0: Project Settings 確認（自動）
 
-引数解析・以降のすべてのフェーズに先立って実行する。`.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
+### 0-0. 設定ルートを決める
+
+`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT`（絶対パス）と `settings_root`（リポジトリのルートからの相対）を決める。
+- 引数がワークフロー ID（`tdd-YYYYMMDD-HHMMSS`）なら `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rails --workflow <id>`。ワークフロー JSON の置き場所から決まるので、別の作業ディレクトリから再開しても見つかる。見つからなければ（exit 6）ID を確かめてもらう（停止）。`unmarked:`（exit 4）なら、JSON はあるがそこの設定に印が無い（この仕組みより前の設定）ので、下の `unmarked:` と同じく確かめる（印は必須。足すのを断られたら続行しない）
+- それ以外は `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rails`。作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-rails`）の設定を使い、別のプラグインの設定（`other:`）は読まない
+- `none` なら下の 1（不在）へ。`candidate:` は別の場所にあるこのプラグインの設定なので、候補を見せて「どれを使うか / このスタック用に bootstrap するか」を聞く（停止）。印の無い設定（`unmarked:`）は見出しを見せて確かめる（停止）。このプラグインのものなら 1 行目に印を足してから続ける（印は必須。断られたら続行しない。印が無いと、ワークフロー ID から探すフェーズスキルが毎回止まる）。「このプラグインのものではない」と答えられたら、`candidate:` も並んでいれば次にそれを見せ、bootstrap に進むときにその答えも渡す（祖先の印の無い設定は、スクリプトが `candidate:` より先に 1 行目に出す）
+
+引数解析・以降のすべてのフェーズに先立って実行する。`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
 
 1. 不在:
    ```
-   ⚠️ `.claude/skills/_shared-tdd/project-settings.md` が見つかりません。
+   ⚠️ `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が見つかりません。
    このプロジェクト用の TDD 設定を生成しますか？
-   [y] /tdd-bootstrap を実行 / [n] 中断
+   [y] /tdd-rails:tdd-bootstrap を実行 / [n] 中断
    ```
-   - `[y]` → `Skill(tdd-bootstrap)` を起動。完了後に Phase 0 から再実行。
+   - `[y]` → `Skill(tdd-rails:tdd-bootstrap)` を起動。完了後に Phase 0 から再実行。
    - `[n]` → 中断（Phase 1 以降へは進まない）。
 
 2. サンプル設定のまま: 内容に `sales-hub` というリポ名が含まれていれば「サンプル既定値」と判定。
    ```
    ⚠️ project-settings.md がサンプル設定（sales-hub）のままです。
    このプロジェクト用に書き換えますか？
-   [y] /tdd-bootstrap を実行 / [s] このまま続行 / [n] 中断
+   [y] /tdd-rails:tdd-bootstrap を実行 / [s] このまま続行 / [n] 中断
    ```
-   - `[y]` → `Skill(tdd-bootstrap)` 起動。完了後 Phase 0 から再実行。
+   - `[y]` → `Skill(tdd-rails:tdd-bootstrap)` 起動。完了後 Phase 0 から再実行。
    - `[s]` → 警告を残したまま引数解析へ進む（既定値ベースで動作。テスト計画が空振りする可能性あり）。
    - `[n]` → 中断。
 
@@ -87,11 +98,11 @@ sales-hub に対して、完全な TDD ワークフロー（Plan → Red→Green
 | URL でも workflow_id でもない自由テキスト | — | 計画（Phase 1b→2→3） |
 | 空（引数なし） | — | 再開検出 → 無ければ Phase 1c |
 | `tdd-YYYYMMDD-HHMMSS` 形式 | None | 実行（Phase 4、`current_cycle` 継続） |
-| `tdd-...` 形式 | 非 None | 動的更新: `tdd-workflow-update` を Skill 起動 → 承認後に再読込して Phase 4 継続 |
+| `tdd-...` 形式 | 非 None | 動的更新: `Skill(tdd-rails:tdd-workflow-update, …)` で起動 → 承認後に再読込して Phase 4 継続 |
 | `--phase=coverage-review` / `=optimize` | — | 該当フェーズのみ |
 
 ### 引数なし時の再開検出
-`Glob .claude/tdd-workflow/workflow-*.json` で `status` が `"in_progress"` または `"planning_done"`（最初のコミット前に中断したもの。計画の承認前に中断したものも含む）のものを `updated_at` 降順に探し、あれば最新を提示して再開可否を問う（停止）。無ければ Phase 1c。
+`Glob $TDD_ROOT/.claude/tdd-workflow/workflow-*.json` で `status` が `"in_progress"` または `"planning_done"`（最初のコミット前に中断したもの。計画の承認前に中断したものも含む）のものを `updated_at` 降順に探し、あれば最新を提示して再開可否を問う（停止）。無ければ Phase 1c。
 
 ---
 
@@ -100,7 +111,7 @@ sales-hub に対して、完全な TDD ワークフロー（Plan → Red→Green
 ### 1a. Notion URL
 1. ToolSearch でキーワード解決: `query: "notion-fetch"` を実行し、利用可能な `*notion-fetch` ツールを得る（サーバー ID はハードコードしない）。
 2. 解決したツールで取得。`page_id` は URL から: `?` 以降除去 → 32桁 hex 抽出 → `8-4-4-4-12` 形式に整形。
-3. タイトル / 内容 / 技術的制約 を抽出し `.claude/tdd-workflow/notion-context-{page_id}.json` にキャッシュ。
+3. タイトル / 内容 / 技術的制約 を抽出し `$TDD_ROOT/.claude/tdd-workflow/notion-context-{page_id}.json` にキャッシュ。
 
 ### 1b. 自由テキスト
 引数全体をタスク仕様に。タイトルは冒頭から自動生成（最大60字）。
@@ -133,13 +144,14 @@ sales-hub に対して、完全な TDD ワークフロー（Plan → Red→Green
 追加指示の有無を確認（停止）。入力されれば `user_instructions` に保存、空なら空文字。
 
 ### 3-3. ワークフロー JSON の確定書き込み
-`workflow-schema.md` の正準スキーマで `.claude/tdd-workflow/workflow-{workflow_id}.json` を Write（必須キー全部 + `status:"planning_done"` + `run_mode` + `current_cycle:1` + `completed_cycles:[]`）。
+`workflow-schema.md` の正準スキーマで `$TDD_ROOT/.claude/tdd-workflow/workflow-{workflow_id}.json` を Write（必須キー全部 + `status:"planning_done"` + `run_mode` + `current_cycle:1` + `completed_cycles:[]`）。
+`settings_root` には Phase 0 で決めた `settings_root`（スクリプトの `root:`。リポジトリのルートからの相対で、ルートなら `"."`）を書く（必須キー）。
 Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycles` と一致することを確かめる。欠けていれば計画完了としない。
 
 ### 3-4. 計画の承認（停止）
 ```
 📋 計画完了 — {workflow_id}（{total_cycles} サイクル, run_mode={run_mode}）
-[y] このまま Red へ / [a] 一気通貫（--auto）で進める / [e] 計画を修正 / [n] ここで終了（後で /tdd {workflow_id} で再開）
+[y] このまま Red へ / [a] 一気通貫（--auto）で進める / [e] 計画を修正 / [n] ここで終了（後で /tdd-rails:tdd {workflow_id} で再開）
 ```
 ここで停止してユーザーの返答を待つ。`[y]` / `[a]` なら同じセッションのまま Phase 4 へ進む（計画時の分析や判断の経緯が文脈に残っているほうが Red の精度が上がるため、別セッションへの切り替えは勧めない）。`[a]` は `run_mode="auto"` を保存してから進む。`[e]` は指示を聞いて `cycle_plan` と `total_cycles` を直し、3-3 の検証（必須キー・`cycle_plan` の長さ == `total_cycles`）をやり直して JSON を Write し直す。TODO の項目も追加・削除・改題して同期してから、再度この承認を出す（後続の tdd-red は JSON と TODO から今サイクルの計画を読むため、文脈だけ直しても反映されない）。
 
@@ -152,25 +164,25 @@ Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycl
 `state-machine.md` の遷移表・モード・承認ゲートに従う。
 
 ### 4-1. 復元
-同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証する。`current_cycle` で次サイクル特定。`run_mode` 取得（引数で上書き指定があれば更新保存）。`todo_task_id` で TaskGet。未完了が無ければ Phase 5 へ。
+同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd-rails:tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証（`settings_root` が無い旧い JSON は、見つけた設定ルートの値とみなして失敗にせず、次に書くときに書き足す）する。`current_cycle` で次サイクル特定。`run_mode` 取得（引数で上書き指定があれば更新保存）。`todo_task_id` で TaskGet。未完了が無ければ Phase 5 へ。
 再開したワークフローが `status:"planning_done"` のまま（`completed_cycles` が空）なら、計画が承認済みかを JSON からは判別できないので、Phase 4 に入る前に 3-4 の承認をもう一度出す。
 再開時に `current-cycle.json` が残っていれば、サイクルの途中で中断している。Red からやり直さず、その `phase` の続きから 4-2 に入る（`red` → 承認ゲート①、`green` → Evac(plan)、`refactor` → Evac(review) → 承認ゲート②）。ただし `refactor` で、tdd-commit の「0. 中断からの再開判定」に当てはまる（コミットまで済んでいる）なら、Evac(review) と承認ゲート②は飛ばして tdd-commit から続ける（承認済みの内容はすでにコミットされている）。
 
 ### 4-2. サイクル実行（state-machine #2〜#8）
 引数は `{workflow_id}`：
-1. Red: `Skill(tdd-red, "{workflow_id}")` → テスト追加・失敗確認・`current-cycle.json` 作成。→ 承認ゲート①（state-machine 準拠）。
-2. Green: `Skill(tdd-green, "{workflow_id}")` → 最小実装・pass。（自動）
-3. Evac(plan): `Skill(tdd-evacuator, "{workflow_id} --mode=plan")` → 提示のみ。（自動）
-4. Refactor: `Skill(tdd-refactor, "{workflow_id}")` → 品質改善・pass維持。（自動）
-5. Evac(review): `Skill(tdd-evacuator, "{workflow_id} --mode=review")` → 評価提示。→ 承認ゲート②。
-6. Commit: `Skill(tdd-commit, "{workflow_id}")` → コミット・`completed_cycles` 追記・`current-cycle.json` 削除。
+1. Red: `Skill(tdd-rails:tdd-red, "{workflow_id}")` → テスト追加・失敗確認・`current-cycle.json` 作成。→ 承認ゲート①（state-machine 準拠）。
+2. Green: `Skill(tdd-rails:tdd-green, "{workflow_id}")` → 最小実装・pass。（自動）
+3. Evac(plan): `Skill(tdd-rails:tdd-evacuator, "{workflow_id} --mode=plan")` → 提示のみ。（自動）
+4. Refactor: `Skill(tdd-rails:tdd-refactor, "{workflow_id}")` → 品質改善・pass維持。（自動）
+5. Evac(review): `Skill(tdd-rails:tdd-evacuator, "{workflow_id} --mode=review")` → 評価提示。→ 承認ゲート②。
+6. Commit: `Skill(tdd-rails:tdd-commit, "{workflow_id}")` → コミット・`completed_cycles` 追記・`current-cycle.json` 削除。
 
 ### 4-3. Commit 検証ゲート（必須）
 `git log -1 --format="%H"` が空でない / `completed_cycles` 末尾 `commit` が一致・`current_cycle`+1 / `current-cycle.json` 不在、を確認。失敗なら tdd-commit 再実行を指示し中断。
 
 ### 4-4. サイクル境界（停止 or 継続）
 TaskUpdate で完了サイクルを `[x]`。`run_mode` に従う：
-- `phase-stop`: まず `Skill(tdd-evacuator, "{workflow_id} --mode=boundary")` で次サイクル以降の追加テスト提案を取得し、提案リストとともに停止して提示：
+- `phase-stop`: まず `Skill(tdd-rails:tdd-evacuator, "{workflow_id} --mode=boundary")` で次サイクル以降の追加テスト提案を取得し、提案リストとともに停止して提示：
   ```
   ✅ Commit {sha} / 進捗 {current_cycle-1}/{total_cycles}
 
@@ -189,14 +201,14 @@ TaskUpdate で完了サイクルを `[x]`。`run_mode` に従う：
 ---
 
 ## Phase 5: Coverage Review
-`Skill(tdd-coverage-review, "{workflow_id}")`。spec種別×カテゴリの網羅性を分析し不足を追加・コミット、`coverage_review` 記録。（自動遷移。早期終了後こそ実行）
+`Skill(tdd-rails:tdd-coverage-review, "{workflow_id}")`。spec種別×カテゴリの網羅性を分析し不足を追加・コミット、`coverage_review` 記録。（自動遷移。早期終了後こそ実行）
 
 ## Phase 5b: Optimize
-`Skill(tdd-optimize, "{workflow_id}")`（assess→analyze→plan→承認→execute→独立性検証）。
+`Skill(tdd-rails:tdd-optimize, "{workflow_id}")`（assess→analyze→plan→承認→execute→独立性検証）。
 
 ## Phase 6: 完了 + アーカイブ
 - 完了サマリ表示。`status` を `"done"`、`updated_at` 更新。
-- 任意: `status:"done"` の古い JSON を `.claude/tdd-workflow/archive/` へ移動。
+- 任意: `status:"done"` の古い JSON を `$TDD_ROOT/.claude/tdd-workflow/archive/` へ移動。
 - 次ステップ案内（push すれば CircleCI がテスト実行。PR 作成）。
 
 ---

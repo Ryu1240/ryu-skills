@@ -3,6 +3,8 @@ name: tdd-project-settings-update
 description: tdd-go スキル群の共通設定 .claude/skills/_shared-tdd/project-settings.md を自然言語指示で調整・追記・修正するスキル。「tdd（の設定）に〜を覚えさせて」「project-settings に追記して」「TDD スキルの共通設定を更新・調整して」「テスト実行コマンド／レイヤー構成／不変条件の記載を直して」など、TDD スキル群の挙動を規定する共通設定の変更依頼が来たら、直接ファイルを編集せずこのスキルを使う（diff 提案と承認を挟むため）。初回生成は tdd-bootstrap、恒常的な微調整はこのスキルが担う。
 argument-hint: <update-instructions>
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Edit
   - Write
@@ -23,7 +25,9 @@ examples:
     description: 不変条件の変更（警告付き追加確認あり）
 ---
 
-tdd-go の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd-commit / tdd-coverage-review / tdd-optimize / tdd-evacuator / tdd-workflow-update）が参照する単一情報源 `.claude/skills/_shared-tdd/project-settings.md` を、自然言語の指示から安全に更新する。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go` で決める（`/tdd-go:tdd` の文脈には頼らない）。ワークフロー ID で探して `unmarked:`（exit 4）が返ったら、確かめずに止まり、「`/tdd-go:tdd <workflow_id>` で再開して、設定に印を足してください」と伝える。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
+
+tdd-go の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd-commit / tdd-coverage-review / tdd-optimize / tdd-evacuator / tdd-workflow-update）が参照する単一情報源 `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を、自然言語の指示から安全に更新する。
 
 初回のプロジェクト検出・生成は `tdd-bootstrap` が担い、このスキルは生成済み設定の恒常的な微調整・追記・修正を担う（`tdd-bootstrap --force` の再生成と違い、手編集を潰さず差分だけを当てる）。
 
@@ -32,11 +36,11 @@ tdd-go の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd-com
 ## 前提チェック
 
 1. 指示（`$ARGUMENTS`）が非空。空なら「何を変更しますか？」と確認して中断。
-2. カレントリポジトリに `.claude/skills/_shared-tdd/project-settings.md` が存在する。無ければ「まだ bootstrap されていません。`/tdd-bootstrap` で生成してください」と案内して中断。
+2. カレントリポジトリに `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が存在する。無ければ「まだ bootstrap されていません。`/tdd-go:tdd-bootstrap` で生成してください」と案内して中断。
 
 ## Step 1: 現状読込
 
-`.claude/skills/_shared-tdd/project-settings.md` を全文 Read し、セクション構成（構成とテスト / レイヤー構成 / テスト実行コマンド / CI・hook / 不変条件 / ブランチ・コミット）を把握する。指示内容と矛盾・重複する既存記載がないかをこの時点で洗い出す。
+`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を全文 Read し、セクション構成（構成とテスト / レイヤー構成 / テスト実行コマンド / CI・hook / 不変条件 / ブランチ・コミット）を把握する。指示内容と矛盾・重複する既存記載がないかをこの時点で洗い出す。
 
 ## Step 2: diff 提案
 
@@ -61,7 +65,7 @@ AskUserQuestion で `[適用] / [キャンセル] / [部分適用]` を確認。
 ## Step 4: 適用と検証
 
 1. Edit で承認済みの変更のみ適用。承認していない箇所には触れない。
-2. `git diff -- .claude/skills/_shared-tdd/project-settings.md` で実際の差分を提示し、提案どおりか確認する。
+2. `git diff -- $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で実際の差分を提示し、提案どおりか確認する。
 3. コミットはしない。変更は working tree に残し、コミット判断はユーザーに委ねる（明示的に指示された場合のみコミット）。
 
 ## Step 5: 永続メモリとの同期提案（任意・メモリ機能が有効な場合のみ）

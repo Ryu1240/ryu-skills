@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-rust -->
 # TDD スキル共通設定（Project Settings）— ledger-core
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > ledger-core は Rust の台帳サービス（HTTP API サーバー）。lib + bin 分割の単一クレート。axum + tokio + sqlx。UI を持たない。
 
 ## 構成とテスト

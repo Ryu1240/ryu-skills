@@ -3,6 +3,8 @@ name: tdd-commit
 description: TDD の Commit フェーズ。完了したサイクルを cargo fmt / clippy の pre-commit hook に従ってコミットし（マイグレーション・.sqlx のオフラインデータも含める）、サイクル状態をアーカイブする。通常は /tdd から呼ばれる。
 argument-hint: <workflow_id>
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit
@@ -17,23 +19,25 @@ examples:
     description: Execute Commit phase for the current cycle
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rust --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rust` で決める（`/tdd-rust:tdd` の文脈には頼らない）。ワークフロー ID で探して `unmarked:`（exit 4）が返ったら、確かめずに止まり、「`/tdd-rust:tdd <workflow_id>` で再開して、設定に印を足してください」と伝える。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
+
 TDD の Commit フェーズ。完了サイクルを Git コミットし、サイクル状態をアーカイブする。
 
 ## 共通契約
-このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/commit-convention.md`（署名・メッセージ・hook 準拠・機密チェック規約）
-- `.claude/skills/_shared-tdd/workflow-schema.md` / `project-settings.md`
+このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd-rust:tdd` から続けて呼ばれた場合は読み込み済み。
+- `$TDD_ROOT/.claude/skills/_shared-tdd/commit-convention.md`（署名・メッセージ・hook 準拠・機密チェック規約）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md` / `project-settings.md`
 
 ## 入口ゲート
-`current-cycle.json` を Read。`phase=="refactor"`、`refactor_details` 非空、`implementation_files` 非空。違反なら `/tdd-refactor {id}` 案内し中断。
+`current-cycle.json` を Read。`phase=="refactor"`、`refactor_details` 非空、`implementation_files` 非空。違反なら `/tdd-rust:tdd-refactor {id}` 案内し中断。
 `workflow-{id}.json` を Read（`task_title`, `current_cycle`, `total_cycles`, `cycle_plan`, `completed_cycles`）。
 
 ## 0. 中断からの再開判定
 前回の tdd-commit がコミットの後で中断していると、`current-cycle.json` は `phase:"refactor"` のまま残る。このままコミットからやり直すとコミットするものが無く、アーカイブをやり直すと `completed_cycles` に同じサイクルが二重に入る。そこで、先にどこまで済んでいるかを判定する。
 - `completed_cycles` 末尾の `cycle_number` が `current-cycle.json` の `cycle_number` と同じ → アーカイブまで済んでいる。コミットとアーカイブは飛ばし、「current-cycle.json の削除」から続ける。
 - 上に当てはまらず、次の3つがすべて成り立つ → コミットまで済んでいる。HEAD の SHA を今サイクルのコミットとして使い、「アーカイブ」から続ける。
-  - `git status --short` に、今サイクルのファイル（`test_file_path` / `implementation_files`）の未コミット変更が無い
-  - `git log -1 --name-only` の HEAD コミットに、それらのファイルが含まれている
+  - `cd "$TDD_ROOT" && git status --short` に、今サイクルのファイル（`test_file_path` / `implementation_files`）の未コミット変更が無い
+  - `cd "$TDD_ROOT" && git log -1 --name-only --relative` の HEAD コミットに、それらのファイルが含まれている
   - HEAD のコミット時刻が `current-cycle.json` の `created_at` より後
 - どちらでもなければ、中断はコミット前なので通常どおり 1 から進める。一部のファイルだけコミット済みなど判定がつかないときは、状況を提示して停止する。
 
@@ -82,7 +86,7 @@ pre-commit / lefthook（または cargo-husky の precommit-hook feature）で `
 
 ## 7. current-cycle.json の削除
 ```bash
-rm .claude/tdd-workflow/current-cycle.json
+cd "$TDD_ROOT" && rm .claude/tdd-workflow/current-cycle.json
 ```
 次サイクルの Red はこのファイルが無いことを入口条件にしている。不在の確認は 8 の検証でまとめて行う。
 

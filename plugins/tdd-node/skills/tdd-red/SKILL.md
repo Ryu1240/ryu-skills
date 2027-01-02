@@ -4,6 +4,8 @@ description: TDD の Red フェーズ。失敗する Vitest テスト（`it` 1�
 argument-hint: <workflow_id> [test_file_path]
 model: opus
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit
@@ -20,17 +22,19 @@ examples:
     description: Execute Red phase for the current cycle
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-node --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-node` で決める（`/tdd-node:tdd` の文脈には頼らない）。ワークフロー ID で探して `unmarked:`（exit 4）が返ったら、確かめずに止まり、「`/tdd-node:tdd <workflow_id>` で再開して、設定に印を足してください」と伝える。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
+
 TDD の Red フェーズ。今サイクルのテストを1つだけ（1つの `it`）追加し、期待通り失敗することを確認する。
 
 ## 共通契約
-このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（レイヤー構成・パス・不変条件・テストコマンド）
-- `.claude/skills/_shared-tdd/workflow-schema.md` / `state-machine.md`
+このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd-node:tdd` から続けて呼ばれた場合は読み込み済み。
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（レイヤー構成・パス・不変条件・テストコマンド）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md` / `state-machine.md`
 
 > 🔴 一度に1テストケースのみ。複数追加は不変条件違反。
 
 ## 入口ゲート（cycle 2 以降）
-`current-cycle.json` が存在しないことを Read で確認（存在＝前サイクル未完了 → `/tdd-commit {id}` 案内し中断）。`completed_cycles` 長 == `current_cycle - 1` を確認。
+`current-cycle.json` が存在しないことを Read で確認（存在＝前サイクル未完了 → `/tdd-node:tdd-commit {id}` 案内し中断）。`completed_cycles` 長 == `current_cycle - 1` を確認。
 
 ## 1. コンテキスト
 `workflow-{id}.json` を Read（`target_files`, `patterns`(layer/test_kind/uses_db/uses_external_api), `current_cycle`, `user_instructions`）。`todo_task_id` で TaskGet し `cycle_plan` の該当エントリ（`title`, `kind`）を特定。

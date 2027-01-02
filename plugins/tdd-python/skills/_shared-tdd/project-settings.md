@@ -1,8 +1,9 @@
+<!-- tdd-plugin: tdd-python -->
 # TDD スキル共通設定（Project Settings）
 
 > 全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd-commit / tdd-evacuator /
 > tdd-coverage-review / tdd-optimize / tdd-coverage-overlap / tdd-workflow-update）の単一情報源。
-> 各スキルはこのファイルを `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 各スキルはこのファイルを `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 
 ## 対象と環境
 

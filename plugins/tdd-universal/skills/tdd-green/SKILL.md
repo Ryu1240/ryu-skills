@@ -3,6 +3,8 @@ name: tdd-green
 description: TDD の Green フェーズ（あらゆる言語向け）。Red で追加した失敗テストを、project-settings.md と既存実装の慣習に従った最小限の実装で通す。通常は /tdd から呼ばれる。
 argument-hint: <workflow_id>
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit
@@ -14,16 +16,18 @@ examples:
     description: Execute Green phase for the current cycle
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal` で決める（`/tdd-universal:tdd` の文脈には頼らない）。ワークフロー ID で探して `unmarked:`（exit 4）が返ったら、確かめずに止まり、「`/tdd-universal:tdd <workflow_id>` で再開して、設定に印を足してください」と伝える。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
+
 TDD の Green フェーズ。今サイクルの失敗テストを通す最小限の実装を行う。
 
 ## 共通契約
-このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（不変条件・言語固有の慣習・テスト実行コマンド）/ `workflow-schema.md` / `state-machine.md`
+このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd-universal:tdd` から続けて呼ばれた場合は読み込み済み。
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（不変条件・言語固有の慣習・テスト実行コマンド）/ `workflow-schema.md` / `state-machine.md`
 
 > 原則: ✅テストを通す最小実装 ❌先回り実装 ❌リファクタ（次フェーズ）❌新規テスト追加。
 
 ## 入口ゲート
-`current-cycle.json` を Read。`phase=="red"`、`test_details.error_type` 非空。違反なら `/tdd-red {id}` 案内し中断。
+`current-cycle.json` を Read。`phase=="red"`、`test_details.error_type` 非空。違反なら `/tdd-universal:tdd-red {id}` 案内し中断。
 
 ## 1. 失敗の特定
 `current-cycle.json` の `error_type` / `error_message` / `test_file_path` から、不足している実装（関数/型/モジュール/エンドポイント/設定/依存）を特定する。

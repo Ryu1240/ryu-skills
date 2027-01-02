@@ -3,6 +3,8 @@ name: tdd-green
 description: TDD の Green フェーズ。Red で追加した失敗テストを通す最小限の実装（schemas/ の pydantic モデル、またはロジック関数）を書く。通常は /tdd から呼ばれる。
 argument-hint: <workflow_id>
 allowed-tools:
+  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit
@@ -16,18 +18,20 @@ examples:
     description: Execute Green phase for the current cycle
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ）の絶対パス。決め方と使い方は `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md`。引数にワークフロー ID があれば `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python --workflow <id>` で、無ければ `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python` で決める（`/tdd-python:tdd` の文脈には頼らない）。ワークフロー ID で探して `unmarked:`（exit 4）が返ったら、確かめずに止まり、「`/tdd-python:tdd <workflow_id>` で再開して、設定に印を足してください」と伝える。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドと git は `cd "$TDD_ROOT" && …` で実行し、パスは `$TDD_ROOT` 起点で扱う（ファイル名を出す `git log` / `git diff` には `--relative`）。
+
 TDD の Green フェーズ。今サイクルのテストを通す最小限の実装のみを追加する。
 
 ## 共通契約
-このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（不変条件・現行構成）
-- `.claude/skills/_shared-tdd/workflow-schema.md`
-- `.claude/skills/_shared-tdd/state-machine.md`
+このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd-python:tdd` から続けて呼ばれた場合は読み込み済み。
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（不変条件・現行構成）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/state-machine.md`
 
 > 最小実装の原則（不変条件 #5）: テストを通す最小限のみ。後続サイクルが駆動する validator を先回り実装しない。共通化・抽出は Refactor で。YAGNI。
 
 ## 入口ゲート
-`current-cycle.json` を Read。`phase=="red"` かつ `updated_at` 非空であること。違反なら中断し `/tdd-red {id}` を案内。
+`current-cycle.json` を Read。`phase=="red"` かつ `updated_at` 非空であること。違反なら中断し `/tdd-python:tdd-red {id}` を案内。
 
 ## 1. 要件抽出
 `current-cycle.json` の `error_type` から不足を特定：
@@ -64,5 +68,5 @@ cd taskcli && docker compose run --rm app pytest -v {rel_path}
 追加したモデル/関数 / fixture / 全テスト pass（リトライ回数）/ 次は Refactor。→ 自動遷移（tdd が Evac(plan)→Refactor を続行）。
 
 ## エラー
-- `current-cycle.json` 不在: `/tdd-red {id}` を案内して中断。
+- `current-cycle.json` 不在: `/tdd-python:tdd-red {id}` を案内して中断。
 - 新規モジュールに StrictModel が無い: `from taskcli.schemas import StrictModel` を追加して続行（warning）。

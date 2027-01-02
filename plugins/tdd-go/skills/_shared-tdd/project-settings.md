@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-go -->
 # TDD スキル共通設定（Project Settings）— shipment-api
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > shipment-api は Go の HTTP API サーバー（出荷管理）。テストは標準 `testing`。UI を持たない。
 
 ## 構成とテスト

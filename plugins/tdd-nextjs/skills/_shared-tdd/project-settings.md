@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-nextjs -->
 # TDD スキル共通設定（Project Settings）— booking-web
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > booking-web は Next.js（App Router）+ React + TypeScript のフロントエンド（予約アプリ）。テストは Vitest + React Testing Library。E2E（Playwright）はこのスキルの範囲外。
 
 ## 構成とテスト
@@ -50,7 +51,7 @@ pnpm lint --fix                                         # ESLint（eslint-config
 pnpm gen:api                                            # OpenAPI から型を再生成（手で編集しない）
 ```
 > パッケージマネージャは pnpm を既定とする。yarn/npm のプロジェクトでは読み替える（bootstrap が検出）。
-> モノレポでは `cd {package_root} && ...` を付けて実行する。状態 JSON のパスはリポジトリルート基準で記録し、実行時は `{package_root}/` を外して渡す。
+> 設定ルート（`$TDD_ROOT`）から見て対象パッケージが別のディレクトリ（`package_root`）なら `cd {package_root} && ...` を付けて実行する（`$TDD_ROOT` が対象パッケージなら付けない）。状態 JSON のパスは `$TDD_ROOT` 起点で記録する（`workflow-schema.md` と同じ）。`package_root` があるときは、実行時に `{package_root}/` を外して渡す。
 
 ## CI / hook
 

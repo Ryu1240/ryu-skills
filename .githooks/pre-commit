@@ -10,5 +10,8 @@ case "$email" in
     ;;
 esac
 
+# tdd-* に写した共通ファイルが正本（shared/tdd/）と食い違っていないかを検査する（scripts/sync-shared-tdd.sh）
+"$(git rev-parse --show-toplevel)/scripts/sync-shared-tdd.sh" --check || exit 1
+
 # 別リポジトリ特有の情報が混ざっていないかを検査する（scripts/check-foreign-info.sh）
 exec "$(git rev-parse --show-toplevel)/scripts/check-foreign-info.sh" --staged

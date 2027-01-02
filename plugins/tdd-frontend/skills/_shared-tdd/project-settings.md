@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-frontend -->
 # TDD スキル共通設定（Project Settings）— storefront
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > storefront は Vue 3 + Vite + TypeScript の SPA フロントエンド（Vitest でテスト）。
 
 ## 構成とテスト

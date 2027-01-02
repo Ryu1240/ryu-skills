@@ -1,6 +1,6 @@
 # ワークフロー状態スキーマ（正準・単一情報源）— storefront
 
-> `.claude/tdd-workflow/workflow-{id}.json` と `current-cycle.json` の唯一の正しい形。
+> `$TDD_ROOT/.claude/tdd-workflow/workflow-{id}.json` と `current-cycle.json` の唯一の正しい形。
 > 全スキルはこのスキーマで読み書きする。キー名の別名・揺れは禁止。
 
 ## キー名の固定（別名禁止）
@@ -17,6 +17,7 @@
 {
   "schema_version": 1,
   "workflow_id": "tdd-YYYYMMDD-HHMMSS",
+  "settings_root": ".",                      // 設定ルート（$TDD_ROOT。リポジトリのルートからの相対、ルートなら "."）。/tdd の Phase 0 で決めた値
   "status": "planning_done | in_progress | done",
   "task_title": "string",
   "task_content": "string",
@@ -52,11 +53,12 @@
 
 ### 必須キー（計画フェーズ完了＝これらが揃うこと）
 
-`schema_version, workflow_id, status, task_title, task_content, task_source,
+`schema_version, workflow_id, settings_root, status, task_title, task_content, task_source,
 target_files, patterns, user_instructions, run_mode, cycle_plan, total_cycles, current_cycle,
 todo_task_id, completed_cycles, created_at, updated_at`
 
 計画フェーズは上記をすべて満たす JSON を Write して完了とする（1つでも欠ければ未完了）。
+ただし `settings_root` はこの仕組み（0.2.0）より前の JSON には無い。再開時に欠けていたら、JSON を見つけた設定ルートの値（ふつうは `"."`）とみなして失敗にせず、次に JSON を書くときに書き足す。
 
 ## current-cycle.json スキーマ（進行中サイクルのみ）
 
