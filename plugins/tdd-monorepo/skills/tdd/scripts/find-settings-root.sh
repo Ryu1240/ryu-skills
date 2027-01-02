@@ -26,7 +26,7 @@
 #   other: <ディレクトリ> (<名前>)  別のプラグインの設定。読まない。bootstrap はここに書かない
 #   none                            このプラグインの設定が無い
 #   repo_root: <絶対パス>
-# 終了コード: 0 = root が決まった / 2 = none / 4 = 印の無い設定だけがある / 5 = 候補（candidate）がある
+# 終了コード: 0 = root が決まった / 2 = none / 4 = 印の無い設定がある（祖先にあれば候補より先。1 行目が unmarked:）/ 5 = 候補（candidate）がある
 #            6 = --workflow の JSON が見つからない
 set -uo pipefail
 
@@ -68,7 +68,7 @@ abs() {
   if [ "$1" = "." ]; then echo "$TOP"; else echo "$TOP/$1"; fi
 }
 
-OTHERS=(); UNMARKED=()
+OTHERS=(); UNMARKED=(); UP_UNMARKED=()
 note() {
   # 見つけた設定のうち、このプラグインのもの以外を覚えておく（重複は入れない）
   local d="$1" m="$2" x
@@ -154,6 +154,8 @@ while :; do
     m="$(marker "$d/$REL")"
     [ "$m" = "$PLUGIN" ] && found "$(rel "$d")" up
     note "$(rel "$d")" "$m"
+    # 祖先にある印の無い設定は、このスタック自身の旧い設定かもしれないので、候補より先に確かめさせる
+    [ -z "$m" ] && UP_UNMARKED+=("$(rel "$d")")
   fi
   [ "$d" = "$TOP" ] && break
   parent="$(dirname "$d")"
@@ -185,6 +187,22 @@ if [ "$IN_GIT" = 1 ]; then
   fi
 fi
 
+if [ "${#UP_UNMARKED[@]}" -gt 0 ] && [ "${#MINE[@]}" -gt 0 ]; then
+  # 祖先の印の無い設定を 1 行目に出し、候補はその後に並べる（exit 4 で、先に印の無い設定を確かめる）
+  finish_up_first() {
+    local x y skip
+    for x in "${UP_UNMARKED[@]}"; do echo "unmarked: $x"; done
+    for x in "${MINE[@]}"; do echo "candidate: $x"; done
+    for x in "${UNMARKED[@]+"${UNMARKED[@]}"}"; do
+      skip=0; for y in "${UP_UNMARKED[@]}"; do [ "$x" = "$y" ] && skip=1; done
+      [ "$skip" = 1 ] || echo "unmarked: $x"
+    done
+    for x in "${OTHERS[@]+"${OTHERS[@]}"}"; do echo "other: $x"; done
+    echo "repo_root: $TOP"
+  }
+  finish_up_first
+  exit 4
+fi
 if [ "${#MINE[@]}" -gt 0 ]; then
   for x in "${MINE[@]}"; do echo "candidate: $x"; done
   finish

@@ -35,10 +35,10 @@ examples:
 `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「置き場所（bootstrap）」に従う。要点（手順は番号ではなく名前で指す）:
 
 - `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-monorepo` を実行する。`root:` があれば、そこが既存の設定（上書き判定の対象）。`candidate:`（別の場所にあるこのプラグインの設定）は既存の設定として扱わず、上書きもしない
-- tdd-monorepo の置き場所はリポジトリのルートに限る（1 つの設定で backend と frontend を扱うため、片方のディレクトリには置かない）。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、何も書かずに止まり、「別のプラグインの設定をそのスタックのディレクトリに移してから実行してください」と伝える。印の無い設定は、その場で見出しと場所を見せて「このプラグインの設定か」を聞き（`/tdd-monorepo:tdd` から答えが渡されていれば聞き直さない）、そうなら既存の設定として扱う（上書き判定の対象。`--force` なら上書きしてよい）
+- tdd-monorepo の置き場所はリポジトリのルートに限る（1 つの設定で backend と frontend を扱うため、片方のディレクトリには置かない）。`candidate:`（別の場所にある tdd-monorepo の設定）があってもルートに置く（承認ゲートで、候補の設定は別物として残ることを添える）。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、何も書かずに止まり、「別のプラグインの設定をそのスタックのディレクトリに移してから実行してください」と伝える。印の無い設定は、その場で見出しと場所を見せて「このプラグインの設定か」を聞き（`/tdd-monorepo:tdd` から答えが渡されていれば聞き直さない）、そうなら既存の設定として扱う（上書き判定の対象。`--force` なら上書きしてよい）
 - 置き場所が決まったら、書く前にその場所の `project-settings.md` をもう一度確かめ、あれば上書き判定をやり直す（別のプラグインの設定と、このプラグインのものだと確かめていない印の無い設定は `--force` でも上書きしない）
 - 生成する `project-settings.md` の 1 行目は `<!-- tdd-plugin: tdd-monorepo -->`（テンプレに入っている。消さない）。パスとテスト実行コマンドは `$TDD_ROOT` を起点に書く
-- ワークフロー状態の ignore の確認と追記は `$TDD_ROOT` で行う（`cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/`）
+- ワークフロー状態の ignore の確認は `cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/`。追記先は、リポジトリのルートの `.gitignore`（`$TDD_ROOT` の `.gitignore` ではない）か、`git rev-parse --git-path info/exclude` が示すファイル。書く行は `{settings_root}/.claude/tdd-workflow/`（ルートなら `.claude/tdd-workflow/`）
 
 以降の `$TDD_ROOT` はここで決めたディレクトリの絶対パス。
 
@@ -137,7 +137,7 @@ cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/
 - 除外しない — ワークフローの計画・進捗をチームで共有・レビューしたい場合。
 
 ### 5-3. 適用（承認された選択のみ）
-対象ファイル（`.gitignore` または `.git/info/exclude`）を Read し、同じ行が既にあれば何もしない。無ければ末尾に追記して Write する:
+対象ファイル（リポジトリのルートの `.gitignore`、または `git rev-parse --git-path info/exclude` が示すファイル。`$TDD_ROOT` が `frontend` などでも、`$TDD_ROOT` の下の `.gitignore` や `.git/info/exclude` には書かない。書く行は `{settings_root}/` 付きなので、ルートの `.gitignore` でなければ効かない）を Read し、同じ行が既にあれば何もしない。無ければ末尾に追記して Write する:
 
 ```
 # TDD ワークフローの進行状態（開発者ごとの一時ファイル）

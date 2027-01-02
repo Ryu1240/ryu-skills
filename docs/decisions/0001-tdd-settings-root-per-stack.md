@@ -39,7 +39,7 @@ tdd-* は 9 つとも同じ構成で、新しい手順（探し方・置き場�
 - プラグインは単体でインストールされ、他のプラグインのファイルは読めない。だから共通の文書やスクリプトを 1 か所に置いて参照させることはできない。
 - そこで、**正本をリポジトリの `shared/tdd/` に 1 つだけ置き**、`scripts/sync-shared-tdd.sh` で各プラグインの `skills/tdd/` に写す。
   - `shared/tdd/settings-root.md` → `skills/tdd/references/settings-root.md`（決め方・使い方・置き場所の全文）
-  - `shared/tdd/find-settings-root.sh` → `skills/tdd/scripts/find-settings-root.sh`（探し方の実装。出力は `root:` / `ambiguous:` / `unmarked:` / `other:` / `none`）
+  - `shared/tdd/find-settings-root.sh` → `skills/tdd/scripts/find-settings-root.sh`（探し方の実装。出力は `root:` + `root_abs:` + `found_by:` / `candidate:` / `unmarked:` / `other:` / `none` と `repo_root:`。終了コードは 0 = 決まった / 2 = 無い / 4 = 印の無い設定を確かめる / 5 = 候補 / 6 = `--workflow` の JSON が無い / 64 = 使い方の誤り）
 - 各スキルの SKILL.md には、参照先を示す短い注記と、Phase 0・bootstrap の Step 0 だけを書く。
 - pre-commit で `sync-shared-tdd.sh --check` を走らせ、ステージした内容で写しが正本と食い違っていたらコミットを止める（作業ツリーではなくインデックスを比べる）。
 
