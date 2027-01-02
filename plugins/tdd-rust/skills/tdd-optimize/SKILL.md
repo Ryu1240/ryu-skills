@@ -21,13 +21,15 @@ examples:
     description: Standalone mode - optimize a single integration test file
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 TDD 完了後の ledger-core 向けテスト最適化。テストの独立性を保ったまま、重複セットアップ・冗長アサーション・類似ケースを集約し、実行速度と可読性を上げる。
 
 > このスキルは承認後にファイルを編集する（`agent: Explore` を付けない — Explore は Write/Edit を持たず、承認後の適用が空振りする）。
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（テストコマンド・不変条件）/ `state-machine.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（テストコマンド・不変条件）/ `state-machine.md`
 
 ## モード判定
 - `$0` が `tdd-` → ワークフローモード（`completed_cycles` から `test_files` 収集。`$1` でファイル限定）。
@@ -68,7 +70,7 @@ TDD 完了後の ledger-core 向けテスト最適化。テストの独立性を
 
 ## SP5: Verification（メトリクス・レポート）
 Before/After（ケース数・`oneshot` 呼び出し数・実行時間）を比較。
-`.claude/tdd-workflow/optimization-report-{workflow_id}-{date}.md` に Write（メトリクス表・実行ステップ・独立性検証結果）。最終サマリを簡潔表示。
+`$TDD_ROOT/.claude/tdd-workflow/optimization-report-{workflow_id}-{date}.md` に Write（メトリクス表・実行ステップ・独立性検証結果）。最終サマリを簡潔表示。
 
 ## 原則
 - 独立性を最優先する（単一ケース実行・直列/並列双方・nextest・反復で pass。共有可変状態を作らない。破壊したらロールバック）。

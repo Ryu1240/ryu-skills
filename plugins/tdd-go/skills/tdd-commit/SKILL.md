@@ -19,12 +19,14 @@ examples:
     description: Execute Commit phase for the current cycle
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 TDD の Commit フェーズ。完了サイクルを Git コミットし、サイクル状態をアーカイブする。
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/commit-convention.md`（署名・メッセージ・hook 準拠・機密チェック規約）
-- `.claude/skills/_shared-tdd/workflow-schema.md` / `project-settings.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/commit-convention.md`（署名・メッセージ・hook 準拠・機密チェック規約）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md` / `project-settings.md`
 
 ## 入口ゲート
 `current-cycle.json` を Read。`phase=="refactor"`、`refactor_details` 非空、`implementation_files` 非空。違反なら `/tdd-refactor {id}` 案内し中断。
@@ -82,7 +84,7 @@ lefthook / pre-commit が `gofmt` / `go vet` / `golangci-lint` を走らせる�
 
 ## 7. current-cycle.json の削除
 ```bash
-rm .claude/tdd-workflow/current-cycle.json
+rm $TDD_ROOT/.claude/tdd-workflow/current-cycle.json
 ```
 次サイクルの Red はこのファイルが無いことを入口条件にしている。不在の確認は 8 の検証でまとめて行う。
 

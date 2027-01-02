@@ -20,7 +20,9 @@ examples:
     description: 不変条件の変更（警告付き追加確認あり）
 ---
 
-tdd-monorepo の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd-commit / tdd-coverage-review / tdd-optimize / tdd-evacuator / tdd-workflow-update）が参照する単一情報源 `.claude/skills/_shared-tdd/project-settings.md` を、自然言語の指示から安全に更新する。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
+tdd-monorepo の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / tdd-commit / tdd-coverage-review / tdd-optimize / tdd-evacuator / tdd-workflow-update）が参照する単一情報源 `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を、自然言語の指示から安全に更新する。
 
 初回のプロジェクト検出・生成は `tdd-bootstrap` が担い、このスキルは生成済み設定の恒常的な微調整・追記・修正を担う（`tdd-bootstrap --force` の再生成と違い、手編集を潰さず差分だけを当てる）。
 
@@ -29,11 +31,11 @@ tdd-monorepo の全 TDD スキル（tdd / tdd-red / tdd-green / tdd-refactor / t
 ## 前提チェック
 
 1. 指示（`$ARGUMENTS`）が非空。空なら「何を変更しますか？」と確認して中断。
-2. カレントリポジトリに `.claude/skills/_shared-tdd/project-settings.md` が存在する。無ければ「まだ bootstrap されていません。`/tdd-bootstrap` で生成してください」と案内して中断。
+2. カレントリポジトリに `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が存在する。無ければ「まだ bootstrap されていません。`/tdd-bootstrap` で生成してください」と案内して中断。
 
 ## Step 1: 現状読込
 
-`.claude/skills/_shared-tdd/project-settings.md` を全文 Read し、セクション構成（2つのエコシステム / テスト実行コマンド / CI・hook / 不変条件 / ブランチ・コミット 等。プロジェクトにより見出しは異なる）を把握する。変更が backend / frontend / 共通のどこに属するかを見極める。指示内容と矛盾・重複する既存記載がないかをこの時点で洗い出す。
+`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を全文 Read し、セクション構成（2つのエコシステム / テスト実行コマンド / CI・hook / 不変条件 / ブランチ・コミット 等。プロジェクトにより見出しは異なる）を把握する。変更が backend / frontend / 共通のどこに属するかを見極める。指示内容と矛盾・重複する既存記載がないかをこの時点で洗い出す。
 
 ## Step 2: diff 提案
 
@@ -54,7 +56,7 @@ AskUserQuestion で `[適用] / [キャンセル] / [部分適用]` を確認。
 ## Step 4: 適用と検証
 
 1. Edit で承認済みの変更のみ適用。承認していない箇所には触れない。
-2. `git diff -- .claude/skills/_shared-tdd/project-settings.md` で実際の差分を提示し、提案どおりか確認する。
+2. `git diff -- $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で実際の差分を提示し、提案どおりか確認する。
 3. コミットはしない。変更は working tree に残し、コミット判断はユーザーに委ねる（明示的に指示された場合のみコミット）。
 
 ## Step 5: 永続メモリとの同期提案（任意・メモリ機能が有効な場合のみ）

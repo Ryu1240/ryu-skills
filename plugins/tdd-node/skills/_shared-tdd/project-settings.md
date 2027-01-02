@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-node -->
 # TDD スキル共通設定（Project Settings）— order-api
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > order-api は TypeScript + Node.js のバックエンド（HTTP API サーバー）。テストは Vitest。UI を持たない。
 
 ## 構成とテスト

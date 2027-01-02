@@ -52,6 +52,12 @@ Claude Code の plugin マーケットプレイスとして登録し、使いた
 
 複数を同時に有効化すると skill 名が衝突するので避けてください。
 
+モノレポでスタックごとに別の plugin を使う場合（例: `backend/` は `tdd-go`、`frontend/` は `tdd-nextjs`）は、設定をスタックのディレクトリに分けて置けます。
+`/tdd-bootstrap` はリポジトリ直下に別 plugin の設定があれば上書きせず、`frontend/.claude/skills/_shared-tdd/` のようにスタックのディレクトリへ置く案を出します。
+`/tdd` は作業ディレクトリから上へ辿って最も近い、自分の plugin の設定（`project-settings.md` の 1 行目の `<!-- tdd-plugin: … -->` で見分ける）を使い、パスとコマンドはそのディレクトリを起点にします。
+両方を有効化するときは `/tdd-go:tdd` のように plugin 名を付けて呼び分けてください。
+共通の手順は [`shared/tdd/`](shared/tdd/) に 1 つだけ置き、`scripts/sync-shared-tdd.sh` で各 plugin に写しています（判断は [ADR 0001](docs/decisions/0001-tdd-settings-root-per-stack.md)）。
+
 導入後はオーケストレーターを起動するだけで計画から実装までを進められます。初回起動時はプロジェクト固有の TDD 設定が無いことを検出すると、`tdd-bootstrap` が呼び出されてプロジェクトを走査し、`.claude/skills/_shared-tdd/` 配下に project-settings.md などを生成します（承認制）。
 
 ```text

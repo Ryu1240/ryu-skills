@@ -16,13 +16,15 @@ examples:
     description: Execute Green phase for the current cycle
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 TDD の Green フェーズ。今サイクルのテストを通す最小限の実装のみを追加する。
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（不変条件・現行構成）
-- `.claude/skills/_shared-tdd/workflow-schema.md`
-- `.claude/skills/_shared-tdd/state-machine.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（不変条件・現行構成）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/state-machine.md`
 
 > 最小実装の原則（不変条件 #5）: テストを通す最小限のみ。後続サイクルが駆動する validator を先回り実装しない。共通化・抽出は Refactor で。YAGNI。
 

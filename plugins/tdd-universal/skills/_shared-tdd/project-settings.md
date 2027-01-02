@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-universal -->
 # TDD スキル共通設定（Project Settings）— {{PROJECT_NAME}}
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > ⚠️ このファイルは未設定のテンプレートです（`{{...}}` が残っている＝未 bootstrap）。`/tdd-bootstrap` が検出と対話ヒアリングで埋める。
 
 ## スタック

@@ -19,12 +19,14 @@ examples:
     description: run_mode を auto に切替
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 進行中の retail-hub TDD ワークフロー JSON を自然言語の指示で動的に更新する。未消化部分のみ書き換え、進行中サイクル・完了済みサイクル・ecosystem は保護する。
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/workflow-schema.md`（正準スキーマ・キー名固定・保護対象/編集対象の定義）
-- `.claude/skills/_shared-tdd/project-settings.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md`（正準スキーマ・キー名固定・保護対象/編集対象の定義）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`
 
 ## 編集対象 / 保護対象（workflow-schema 準拠）
 
@@ -39,7 +41,7 @@ examples:
 > `ecosystem` を変えたい場合はワークフローの作り直し（別 workflow_id）を案内する。1ワークフロー=1エコシステム。
 
 ## Step 1: 検証
-`$0` が `tdd-\d{8}-\d{6}` 形式。`$1` 以降（指示）が非空。`.claude/tdd-workflow/workflow-{$0}.json` 存在（無ければ Glob で候補提示し中断）。
+`$0` が `tdd-\d{8}-\d{6}` 形式。`$1` 以降（指示）が非空。`$TDD_ROOT/.claude/tdd-workflow/workflow-{$0}.json` 存在（無ければ Glob で候補提示し中断）。
 
 ## Step 2: 読込（read-only）
 `workflow-{$0}.json` と（あれば）`current-cycle.json` を Read。`completed_cycles`/`current_cycle`/`cycle_plan`/`user_instructions`/`run_mode`/`task_content`/`ecosystem` を把握。未消化サイクルを判定。

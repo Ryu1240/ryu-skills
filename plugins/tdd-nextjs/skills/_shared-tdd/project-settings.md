@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-nextjs -->
 # TDD スキル共通設定（Project Settings）— booking-web
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > booking-web は Next.js（App Router）+ React + TypeScript のフロントエンド（予約アプリ）。テストは Vitest + React Testing Library。E2E（Playwright）はこのスキルの範囲外。
 
 ## 構成とテスト

@@ -19,7 +19,7 @@
 
 1. **走査** — マニフェスト（`go.mod` / `Cargo.toml` / `pom.xml` / `composer.json` / `mix.exs` / `pubspec.yaml` / `*.csproj` / `build.sbt` …）から言語とテストランナーを判定。スクリプト定義（`package.json` の `scripts` / `Makefile` / `justfile` / CI 設定）に**実際のコマンドがあればそれを最優先**。既存テストを実際に Read してケース記述スタイルと独立性の担保方法を抽出。
 2. **ヒアリング** — 検出できなかった項目・推定止まりの項目**だけ**を対話で確認（AskUserQuestion）。優先度1（テストランナー・単一ケース/単一ファイル実行コマンド・対象パッケージ）はここで確定させます。優先度2（独立性の担保方法・ランダム順序・言語固有の慣習）で品質を、優先度3（lint・カバレッジ・追加不変条件）で仕上げを。
-3. **生成** — 承認後に `project-settings.md` の `{{...}}` をすべて埋めて `.claude/skills/_shared-tdd/` を作成。
+3. **生成** — 承認後に `project-settings.md` の `{{...}}` をすべて埋めて `$TDD_ROOT/.claude/skills/_shared-tdd/` を作成。
 
 **マニフェストが1つも見つからない場合でも、対話だけで成立します。** 分からない項目は「未導入」「未対応」と明記され、推測で捏造されません。
 
@@ -52,7 +52,7 @@
 ## スキル一覧
 
 - **[tdd](skills/tdd/SKILL.md)** — オーケストレーター。Plan→サイクル→Coverage Review→Optimize を統括（Notion 連携は任意）。Phase 0 で project-settings の未設定を検出し bootstrap を呼ぶ。
-- **[tdd-bootstrap](skills/tdd-bootstrap/SKILL.md)** — **対話型**初回セットアップ。走査＋ヒアリングで `.claude/skills/_shared-tdd/` を生成（承認制）。言語検出表・ランナー別コマンド表を内蔵。あわせて `.claude/tdd-workflow/`（実行時の状態ファイル）を gitignore するかを確認します。
+- **[tdd-bootstrap](skills/tdd-bootstrap/SKILL.md)** — **対話型**初回セットアップ。走査＋ヒアリングで `$TDD_ROOT/.claude/skills/_shared-tdd/` を生成（承認制）。言語検出表・ランナー別コマンド表を内蔵。あわせて `$TDD_ROOT/.claude/tdd-workflow/`（実行時の状態ファイル）を gitignore するかを確認します。
 - **[tdd-project-settings-update](skills/tdd-project-settings-update/SKILL.md)** — 生成済み `project-settings.md` を自然言語指示で調整・追記・修正（diff 提案→承認→適用。コマンドは実在を裏取り）。
 - **[tdd-red](skills/tdd-red/SKILL.md)** — Red。**既存テストの慣習を抽出**してから、失敗するテストを 1 本だけ書く。
 - **[tdd-green](skills/tdd-green/SKILL.md)** — Green。テストを通す最小実装（既存実装の慣習も踏襲）。
@@ -99,3 +99,15 @@
 計画フェーズは状態 JSON を書き出すため、Plan モードではなく通常モードで実行してください。
 
 1 つのワークフローは計画から最適化まで同じセッションで進めるのが基本です（計画時の分析や判断の経緯が次のフェーズに活きるため）。状態 JSON は中断・compact からの再開用に書き出されます。
+
+## 設定の置き場所（モノレポ）
+
+設定は設定ルート `$TDD_ROOT` の `.claude/skills/_shared-tdd/` に置きます（既定はリポジトリのルート）。ワークフローの状態も `$TDD_ROOT/.claude/tdd-workflow/` に書きます。`project-settings.md` の 1 行目の `<!-- tdd-plugin: tdd-universal -->` で、どのプラグインの設定かを見分けます。
+
+- モノレポでスタックごとに別の tdd-* プラグインを使うとき（例: `backend/` に tdd-go、`frontend/` に tdd-nextjs）、`/tdd-bootstrap` はルートに別のプラグインの設定があれば上書きせず、このスタックのディレクトリ（例: `frontend/.claude/skills/_shared-tdd/`）に置く案を出します
+- `/tdd` は作業ディレクトリから上へ辿って最も近い、このプラグインの設定を使います。別のプラグインの設定は読みません。上に無ければリポジトリの下を探します
+- パスとテスト実行コマンドは `$TDD_ROOT` を起点に書き、`cd "$TDD_ROOT" && …` で実行します
+- この仕組みより前に作った設定（1 行目に印が無いもの）は、`/tdd` が初回に確かめてから印を足します
+
+詳しくは [`skills/tdd/references/settings-root.md`](skills/tdd/references/settings-root.md)。
+

@@ -1,6 +1,7 @@
+<!-- tdd-plugin: tdd-monorepo -->
 # TDD スキル共通設定（Project Settings）— retail-hub
 
-> 全 TDD スキルの単一情報源。各スキルは `Read .claude/skills/_shared-tdd/project-settings.md` で参照する。
+> 全 TDD スキルの単一情報源。各スキルは `Read $TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` で参照する。
 > retail-hub は Rails(RSpec) バックエンド + Vue3/TypeScript(Vitest) フロントエンドのモノレポ。
 
 ## 2つのエコシステム

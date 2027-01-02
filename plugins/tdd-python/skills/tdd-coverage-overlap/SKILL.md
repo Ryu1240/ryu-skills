@@ -19,6 +19,8 @@ examples:
     description: スタンドアロン - 単一ファイルの担保重複を検知
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 taskcli のテスト群の「担保内容の重複」を Coverage 精密モードで検知し、削除/統合候補をユーザー承認のうえ適用する。
 （旧版の AST / Mutation モードは廃止。AST は過剰検出で実用に耐えず、Mutation は数十分〜時間かかり単発運用専用だったため、日常運用に適した Coverage 一本に絞った。）
 
@@ -27,8 +29,8 @@ taskcli のテスト群の「担保内容の重複」を Coverage 精密モー�
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（現行構成・docker 実行・pytest-cov 未導入）
-- `.claude/skills/_shared-tdd/state-machine.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（現行構成・docker 実行・pytest-cov 未導入）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/state-machine.md`
 
 ## 前提ツール: pytest-cov（必須）
 Coverage モードは pytest-cov に依存する。未導入のままでは動かない（「うまく働かない」の主因）。
@@ -84,7 +86,7 @@ cd taskcli && docker compose run --rm app sh -c "\
 2. 再実行で全 pass。
 3. 担保維持の検証（必須）: 削除後に再度 coverage を取り、line+branch 和集合が減っていないことを確認。減っていたら該当ステップを Edit でロールバック（その削除は誤判定）。
 4. 残テスト3件を個別実行で独立性確認。
-5. レポートをリポジトリルート直下の `.claude/tdd-workflow/overlap-report-{workflow_id}-{date}.md` に Write（メトリクス表・適用アクション・担保保証検証・残レビュー項目）。CWD が taskcli/ でも配下に書かない（絶対パスを使うと取り違えない）。
+5. レポートをリポジトリルート直下の `$TDD_ROOT/.claude/tdd-workflow/overlap-report-{workflow_id}-{date}.md` に Write（メトリクス表・適用アクション・担保保証検証・残レビュー項目）。CWD が taskcli/ でも配下に書かない（絶対パスを使うと取り違えない）。
 
 ## 原則
 - スコープを守る（`test_files` 外を対象にしない）。

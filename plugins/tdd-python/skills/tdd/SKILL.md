@@ -35,6 +35,8 @@ examples:
     description: 進行中ワークフローを tdd-workflow-update サブスキルで動的更新してから継続
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 `taskcli` リポジトリの `taskcli` パッケージに対して、完全な TDD ワークフロー
 （Plan → Red→Green→Refactor→Commit サイクル → Coverage Review → Optimize）を実行する。
 
@@ -42,20 +44,27 @@ examples:
 
 起動時に Read する。以降のフェーズスキルは同じセッション内でこの内容を使い回す。
 
-- `.claude/skills/_shared-tdd/project-settings.md` — 対象・パス・実行コマンド・不変条件・現行構成
-- `.claude/skills/_shared-tdd/workflow-schema.md` — 状態 JSON の正準スキーマ（キー名固定）
-- `.claude/skills/_shared-tdd/state-machine.md` — フェーズ遷移・2モード・承認ゲート・停止条件
-- `.claude/skills/_shared-tdd/commit-convention.md` — コミット規約・署名
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` — 対象・パス・実行コマンド・不変条件・現行構成
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md` — 状態 JSON の正準スキーマ（キー名固定）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/state-machine.md` — フェーズ遷移・2モード・承認ゲート・停止条件
+- `$TDD_ROOT/.claude/skills/_shared-tdd/commit-convention.md` — コミット規約・署名
 
 ---
 
 ## Phase 0: Project Settings 確認（自動）
 
-引数解析・以降のすべてのフェーズに先立って実行する。`.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
+### 0-0. 設定ルートを決める
+
+`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT` を決める（`bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-python`）。
+作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-python`）の設定を使い、別のプラグインの設定（`other:`）は読まない。
+`none` なら下の 1（不在）へ、`ambiguous:` なら候補を見せて選んでもらう（停止）、印の無い設定（`unmarked:`）なら見出しを見せて確かめる。
+再開（`/tdd {workflow_id}`）のときも、まずここで決めてから `$TDD_ROOT/.claude/tdd-workflow/` のワークフロー JSON を探す。JSON の `settings_root` と食い違えば、JSON の値を正として理由を一言伝える。
+
+引数解析・以降のすべてのフェーズに先立って実行する。`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
 
 1. 不在:
    ```
-   ⚠️ `.claude/skills/_shared-tdd/project-settings.md` が見つかりません。
+   ⚠️ `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が見つかりません。
    このプロジェクト用の TDD 設定を生成しますか？
    [y] /tdd-bootstrap を実行 / [n] 中断
    ```
@@ -100,7 +109,7 @@ examples:
 
 ### 引数なし時の再開検出
 
-`Glob .claude/tdd-workflow/workflow-*.json` で `status` が `"in_progress"` または `"planning_done"`（最初のコミット前に中断したもの。計画の承認前に中断したものも含む）のものを `updated_at` 降順に探す：
+`Glob $TDD_ROOT/.claude/tdd-workflow/workflow-*.json` で `status` が `"in_progress"` または `"planning_done"`（最初のコミット前に中断したもの。計画の承認前に中断したものも含む）のものを `updated_at` 降順に探す：
 
 - 1件以上あれば最新を提示して再開可否を問う（停止）：
   ```
@@ -119,7 +128,7 @@ examples:
 1. ToolSearch でキーワード解決: `query: "notion-fetch"` を実行し、利用可能な `*notion-fetch` ツールを得る。
    （サーバー ID はハードコードしない。環境により `mcp__<id>__notion-fetch` の `<id>` が変わるため。）
 2. 解決した notion-fetch ツールで取得。`page_id` は URL から: `?` 以降除去 → 32桁 hex 抽出 → `8-4-4-4-12` 形式に整形。
-3. タスクタイトル / 内容 / 技術的制約 を抽出。取得結果を `.claude/tdd-workflow/notion-context-{page_id}.json` にキャッシュ（再実行時に優先利用）。
+3. タスクタイトル / 内容 / 技術的制約 を抽出。取得結果を `$TDD_ROOT/.claude/tdd-workflow/notion-context-{page_id}.json` にキャッシュ（再実行時に優先利用）。
 
 ### 1b. 自由テキスト
 引数全体をタスク仕様とする。タイトルは冒頭から自動生成（最大60字）、本文は全体、制約は明記分を抽出。
@@ -155,7 +164,8 @@ examples:
 （additional_instructions が渡されている場合はこのステップを SKIP し、その内容を保存済みとする。）
 
 ### 3-3. ワークフロー JSON の確定書き込み
-`workflow-schema.md` の正準スキーマに従い `.claude/tdd-workflow/workflow-{workflow_id}.json` を Write する。
+`workflow-schema.md` の正準スキーマに従い `$TDD_ROOT/.claude/tdd-workflow/workflow-{workflow_id}.json` を Write する。
+`settings_root` には Phase 0 で決めた `$TDD_ROOT`（リポジトリのルートからの相対。ルートなら `"."`）を書く。
 必須キーをすべて埋める（`schema_version:1`, `status:"planning_done"`, `run_mode`, `cycle_plan`, `total_cycles`,
 `current_cycle:1`, `todo_task_id`, `completed_cycles:[]`, `created_at`, `updated_at` 等）。
 Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycles` と一致することを確かめる。欠けていれば計画完了としない。
@@ -229,7 +239,7 @@ TaskUpdate で完了サイクルを `[x]`。次の挙動は `run_mode` に従う
 ## Phase 6: 完了 + アーカイブ
 - `workflow-{id}.json` を Read し完了サマリを表示（タスク / 完了サイクル数 / コミット / テスト・実装ファイル / coverage_review）。
 - `status` を `"done"`、`updated_at` 更新。
-- 任意: `status:"done"` の古いワークフロー JSON を `.claude/tdd-workflow/archive/` に移動（蓄積防止）。
+- 任意: `status:"done"` の古いワークフロー JSON を `$TDD_ROOT/.claude/tdd-workflow/archive/` に移動（蓄積防止）。
 - 次ステップ案内（全件 pytest → PR 作成。CI ではテストが走らない点を明記）。
 
 ---

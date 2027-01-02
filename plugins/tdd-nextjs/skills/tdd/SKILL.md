@@ -32,24 +32,33 @@ examples:
     description: 一気通貫モードで実行（承認ゲートは Claude が代行レビュー、逸脱時のみ停止）
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 booking-web（Next.js App Router のフロントエンド）に対して、完全な TDD ワークフロー（Plan → Red→Green→Refactor→Commit → Coverage Review → Optimize）を実行する。
 
 ## 共通契約（単一情報源）
 起動時に Read する。以降のフェーズスキルは同じセッション内でこの内容を使い回す。
-- `.claude/skills/_shared-tdd/project-settings.md` — 置き場の方針・パス・テストコマンド・不変条件・CI/hook
-- `.claude/skills/_shared-tdd/workflow-schema.md` — 状態 JSON の正準スキーマ（キー名固定）
-- `.claude/skills/_shared-tdd/state-machine.md` — フェーズ遷移・2モード・承認ゲート・停止条件
-- `.claude/skills/_shared-tdd/commit-convention.md` — コミット規約・署名・hook 準拠
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` — 置き場の方針・パス・テストコマンド・不変条件・CI/hook
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md` — 状態 JSON の正準スキーマ（キー名固定）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/state-machine.md` — フェーズ遷移・2モード・承認ゲート・停止条件
+- `$TDD_ROOT/.claude/skills/_shared-tdd/commit-convention.md` — コミット規約・署名・hook 準拠
 
 ---
 
 ## Phase 0: Project Settings 確認（自動）
 
-引数解析・以降のすべてのフェーズに先立って実行する。`.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
+### 0-0. 設定ルートを決める
+
+`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT` を決める（`bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-nextjs`）。
+作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-nextjs`）の設定を使い、別のプラグインの設定（`other:`）は読まない。
+`none` なら下の 1（不在）へ、`ambiguous:` なら候補を見せて選んでもらう（停止）、印の無い設定（`unmarked:`）なら見出しを見せて確かめる。
+再開（`/tdd {workflow_id}`）のときも、まずここで決めてから `$TDD_ROOT/.claude/tdd-workflow/` のワークフロー JSON を探す。JSON の `settings_root` と食い違えば、JSON の値を正として理由を一言伝える。
+
+引数解析・以降のすべてのフェーズに先立って実行する。`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read し、次のいずれかなら bootstrap を提案して停止する：
 
 1. 不在:
    ```
-   ⚠️ `.claude/skills/_shared-tdd/project-settings.md` が見つかりません。
+   ⚠️ `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が見つかりません。
    このプロジェクト用の TDD 設定を生成しますか？
    [y] /tdd-bootstrap を実行 / [n] 中断
    ```
@@ -91,7 +100,7 @@ booking-web（Next.js App Router のフロントエンド）に対して、完�
 | `--phase=coverage-review` / `=optimize` | — | 該当フェーズのみ |
 
 ### 引数なし時の再開検出
-`Glob .claude/tdd-workflow/workflow-*.json` で `status` が `"in_progress"` または `"planning_done"`（最初のコミット前に中断したもの。計画の承認前に中断したものも含む）のものを `updated_at` 降順に探し、あれば最新を提示して再開可否を問う（停止）。無ければ Phase 1c。
+`Glob $TDD_ROOT/.claude/tdd-workflow/workflow-*.json` で `status` が `"in_progress"` または `"planning_done"`（最初のコミット前に中断したもの。計画の承認前に中断したものも含む）のものを `updated_at` 降順に探し、あれば最新を提示して再開可否を問う（停止）。無ければ Phase 1c。
 
 ---
 
@@ -100,7 +109,7 @@ booking-web（Next.js App Router のフロントエンド）に対して、完�
 ### 1a. Notion URL
 1. ToolSearch でキーワード解決: `query: "notion-fetch"` を実行し、利用可能な `*notion-fetch` ツールを得る（サーバー ID はハードコードしない）。
 2. 解決したツールで取得。`page_id` は URL から: `?` 以降除去 → 32桁 hex 抽出 → `8-4-4-4-12` 形式に整形。
-3. タイトル / 内容 / 技術的制約 を抽出し `.claude/tdd-workflow/notion-context-{page_id}.json` にキャッシュ。
+3. タイトル / 内容 / 技術的制約 を抽出し `$TDD_ROOT/.claude/tdd-workflow/notion-context-{page_id}.json` にキャッシュ。
 
 ### 1b. 自由テキスト
 引数全体をタスク仕様に。タイトルは冒頭から自動生成（最大60字）。
@@ -143,7 +152,8 @@ booking-web（Next.js App Router のフロントエンド）に対して、完�
 追加指示の有無を確認（停止）。入力されれば `user_instructions` に保存、空なら空文字。
 
 ### 3-3. ワークフロー JSON の確定書き込み
-`workflow-schema.md` の正準スキーマで `.claude/tdd-workflow/workflow-{workflow_id}.json` を Write（必須キー全部 + `status:"planning_done"` + `run_mode` + `current_cycle:1` + `completed_cycles:[]`）。
+`workflow-schema.md` の正準スキーマで `$TDD_ROOT/.claude/tdd-workflow/workflow-{workflow_id}.json` を Write（必須キー全部 + `status:"planning_done"` + `run_mode` + `current_cycle:1` + `completed_cycles:[]`）。
+`settings_root` には Phase 0 で決めた `$TDD_ROOT`（リポジトリのルートからの相対。ルートなら `"."`）を書く。
 Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycles` と一致することを確かめる。欠けていれば計画完了としない。
 
 ### 3-4. 計画の承認（停止）
@@ -206,7 +216,7 @@ TaskUpdate で完了サイクルを `[x]`。`run_mode` に従う：
 
 ## Phase 6: 完了 + アーカイブ
 - 完了サマリ表示。`status` を `"done"`、`updated_at` 更新。
-- 任意: `status:"done"` の古い JSON を `.claude/tdd-workflow/archive/` へ移動。
+- 任意: `status:"done"` の古い JSON を `$TDD_ROOT/.claude/tdd-workflow/archive/` へ移動。
 - 次ステップ案内（push すれば CI がテスト実行。PR 作成）。
 
 ---

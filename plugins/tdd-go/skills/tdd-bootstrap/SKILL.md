@@ -21,15 +21,29 @@ examples:
     description: 既に _shared-tdd/ がある場合でも再生成（上書き）する。
 ---
 
-Go プロジェクトを走査し、`.claude/skills/_shared-tdd/` 配下に project-settings.md を含む 4 ファイルを生成する。`/tdd` の Phase 0 から自動呼び出しされるほか、単独でも実行できる。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
+Go プロジェクトを走査し、`$TDD_ROOT/.claude/skills/_shared-tdd/` 配下に project-settings.md を含む 4 ファイルを生成する。`/tdd` の Phase 0 から自動呼び出しされるほか、単独でも実行できる。
 
 ## 引数
 
-- `--force`: 既存の `.claude/skills/_shared-tdd/` を上書きする。未指定で既存ファイルがある場合は確認のうえ中断（または `[o]` で上書き）。
+- `--force`: 既存の `$TDD_ROOT/.claude/skills/_shared-tdd/` を上書きする。未指定で既存ファイルがある場合は確認のうえ中断（または `[o]` で上書き）。
+
+## Step 0: 置き場所（設定ルート `$TDD_ROOT`）を決める
+
+`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「置き場所（bootstrap）」に従う。要点:
+
+- `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go` を実行する。`root:` があれば、そこが既存の設定（Step 1 の上書き判定の対象）
+- 既定の置き場所はリポジトリのルート。ルートに別のプラグインの設定（`other: . (<名前>)`）があれば、ルートには書かず、上書きもしない。Step 2 の走査で見つけたこのスタックのディレクトリ（マニフェストのあるディレクトリ）を `$TDD_ROOT` にする案を出し、Step 4 の承認で一緒に確かめる
+- スタックのディレクトリもルートで、ルートが別のプラグインに使われているなら、何も書かずに止まる
+- 生成する `project-settings.md` の 1 行目は `<!-- tdd-plugin: tdd-go -->`（テンプレに入っている。消さない）。パスとテスト実行コマンドは `$TDD_ROOT` を起点に書く
+- Step 6 の ignore の確認と追記は `$TDD_ROOT/.claude/tdd-workflow/` に対して行う
+
+以降の `$TDD_ROOT` はここで決めたディレクトリ。
 
 ## Step 1: 上書き判定
 
-`.claude/skills/_shared-tdd/project-settings.md` を Read：
+`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read：
 
 - 存在しない → そのまま Step 2 へ
 - 存在し、`--force` なし → 「既に存在します。再生成しますか？ [o]上書き / [n]中断」を確認（停止）。部分修正だけなら `/tdd-project-settings-update` が適切と併せて案内。
@@ -116,7 +130,7 @@ Go プロジェクトを走査し、`.claude/skills/_shared-tdd/` 配下に proj
 ## Step 4: 承認ゲート
 
 ```
-↑ の内容で `.claude/skills/_shared-tdd/` を生成しますか？
+↑ の内容で `$TDD_ROOT/.claude/skills/_shared-tdd/` を生成しますか？
 [y] 生成 / [e] 個別編集 / [n] 中断
 ```
 - `[y]` → Step 5 へ / `[e]` → 変更項目を聞き自由入力で上書き、再確認 / `[n]` → 中断（何も生成しない）
@@ -125,7 +139,7 @@ Go プロジェクトを走査し、`.claude/skills/_shared-tdd/` 配下に proj
 
 ## Step 5: ファイル生成
 
-`.claude/skills/_shared-tdd/` を作成し、以下 4 ファイルを Write：
+`$TDD_ROOT/.claude/skills/_shared-tdd/` を作成し、以下 4 ファイルを Write：
 
 ### 5-1. `project-settings.md`
 plugin 同梱テンプレ（`${CLAUDE_PLUGIN_ROOT}/skills/_shared-tdd/project-settings.md`）を Read し、検出＋ヒアリング結果で置換して Write：
@@ -143,11 +157,11 @@ plugin 同梱のテンプレ（`${CLAUDE_PLUGIN_ROOT}/skills/_shared-tdd/{filena
 
 ## Step 6: ワークフロー状態の git 追跡設定（確認）
 
-`/tdd` は実行中に `.claude/tdd-workflow/` へ状態ファイルを書き出す（`workflow-{id}.json` / `current-cycle.json` / `notion-context-*.json` / `optimization-report-*.md`）。これらは開発者ごとの進行中の作業状態であり、コミットするとレビューのノイズや複数人作業時のコンフリクトの原因になる。Notion 連携を使う場合はタスク本文のキャッシュも含まれる。
+`/tdd` は実行中に `$TDD_ROOT/.claude/tdd-workflow/` へ状態ファイルを書き出す（`workflow-{id}.json` / `current-cycle.json` / `notion-context-*.json` / `optimization-report-*.md`）。これらは開発者ごとの進行中の作業状態であり、コミットするとレビューのノイズや複数人作業時のコンフリクトの原因になる。Notion 連携を使う場合はタスク本文のキャッシュも含まれる。
 
 ### 6-1. 現状確認
 ```bash
-git check-ignore -q .claude/tdd-workflow/
+git check-ignore -q $TDD_ROOT/.claude/tdd-workflow/
 ```
 終了コードで判定する（`echo` を繋がない。128 を「未無視」と誤認しないため）:
 - 0（既に無視されている） → 何もせず次へ（サマリで「設定済み」と報告）。
@@ -166,17 +180,17 @@ git check-ignore -q .claude/tdd-workflow/
 
 ```
 # TDD ワークフローの進行状態（開発者ごとの一時ファイル）
-.claude/tdd-workflow/
+$TDD_ROOT/.claude/tdd-workflow/
 ```
 
-追記後に `git check-ignore -q .claude/tdd-workflow/` を再実行し、実際に効いていることを確認する。効いていなければ原因（別の否定パターン等）を提示する。
+追記後に `git check-ignore -q $TDD_ROOT/.claude/tdd-workflow/` を再実行し、実際に効いていることを確認する。効いていなければ原因（別の否定パターン等）を提示する。
 
-> ⚠️ `.claude/skills/_shared-tdd/` はチームで共有すべき設定なので ignore しない。このステップの対象は `.claude/tdd-workflow/` のみ。
+> ⚠️ `$TDD_ROOT/.claude/skills/_shared-tdd/` はチームで共有すべき設定なので ignore しない。このステップの対象は `$TDD_ROOT/.claude/tdd-workflow/` のみ。
 
 ## Step 7: サマリ提示
 
 ```
-✅ Bootstrap 完了 — `.claude/skills/_shared-tdd/`
+✅ Bootstrap 完了 — `$TDD_ROOT/.claude/skills/_shared-tdd/`
 対象: {module_root} / 種別: {HTTP|CLI} / アサーション: {assert_lib} / レイヤー: {layers}
 
 - project-settings.md  (走査 + ヒアリングから生成)
@@ -195,4 +209,4 @@ git check-ignore -q .claude/tdd-workflow/
 - CLI プロジェクトだった場合（cobra / urfave/cli 主体で HTTP サーバーを持たない）→ Step 3 で読み替えを確認したうえで続行する。ライブラリのみ（`cmd/` が無い）なら「handler 層は存在しない」として service/domain 中心の設定を生成する。
 - テストが 1 件も無い → 警告のうえ、最小限の project-settings.md を生成（ユーザーが手動で埋める前提）。「最初のテストがこのリポの流儀（`package foo_test` か否か・アサーションライブラリ）を決める」ことを伝える。
 - `go list ./...` がビルドエラーで失敗する → エラーを提示し、ビルドが通る状態にしてから再実行するよう案内（壊れたツリーに対して設定を生成しても検証できない）。
-- 既存 `.claude/skills/_shared-tdd/` がある状態で `--force` 未指定 → 承認なしに上書きしない。
+- 既存 `$TDD_ROOT/.claude/skills/_shared-tdd/` がある状態で `--force` 未指定 → 承認なしに上書きしない。

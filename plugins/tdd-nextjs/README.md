@@ -69,7 +69,7 @@ lib/                         … 純粋関数・API クライアント。node �
 /plugin install tdd-nextjs@general-skills
 ```
 
-導入後、初回 `/tdd` 実行時に Phase 0 が `.claude/skills/_shared-tdd/project-settings.md` の有無を判定し、無ければ `tdd-bootstrap` を提案します。手動なら `/tdd-bootstrap`（既存があれば確認）/ `/tdd-bootstrap --force`（上書き再生成）。
+導入後、初回 `/tdd` 実行時に Phase 0 が `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` の有無を判定し、無ければ `tdd-bootstrap` を提案します。手動なら `/tdd-bootstrap`（既存があれば確認）/ `/tdd-bootstrap --force`（上書き再生成）。
 
 - **テスト基盤が未整備でも始められます。** bootstrap が React Testing Library・jsdom・`vitest.config.mts`・`vitest.setup.ts`・MSW・`renderWithProviders` の不足を洗い出し、承認すれば追加します（コミットはしません。`chore: テスト基盤を追加` として最初のサイクルの前にコミットするよう案内します）。
 - **`frontend/` のようなサブディレクトリにも対応します。** bootstrap が `next` を依存に持つパッケージを探し、コマンドに `cd {package_root}` を付けて生成します。`.claude/` は git のルートに置きます。
@@ -79,7 +79,7 @@ lib/                         … 純粋関数・API クライアント。node �
 ## スキル一覧
 
 - **[tdd](skills/tdd/SKILL.md)** — オーケストレーター。Phase 2 でテスト種別（どこでテストするか）を判定し、Plan→サイクル→Coverage Review→Optimize を統括（Notion 連携は任意）。
-- **[tdd-bootstrap](skills/tdd-bootstrap/SKILL.md)** — 初回セットアップ。Next.js のバージョンと Router、テスト基盤、TanStack Query・認証・OpenAPI 型の有無を走査し、不明点は対話で確認して設定を生成（承認制）。テスト基盤が足りなければセットアップ案を出し、承認後に追加します。あわせて `.claude/tdd-workflow/`（実行時の状態ファイル）を gitignore するかを確認します。
+- **[tdd-bootstrap](skills/tdd-bootstrap/SKILL.md)** — 初回セットアップ。Next.js のバージョンと Router、テスト基盤、TanStack Query・認証・OpenAPI 型の有無を走査し、不明点は対話で確認して設定を生成（承認制）。テスト基盤が足りなければセットアップ案を出し、承認後に追加します。あわせて `$TDD_ROOT/.claude/tdd-workflow/`（実行時の状態ファイル）を gitignore するかを確認します。
 - **[tdd-project-settings-update](skills/tdd-project-settings-update/SKILL.md)** — 生成済み `project-settings.md` を自然言語指示で調整（コマンドは `package.json` の scripts で実在を裏取り）。
 - **[tdd-red](skills/tdd-red/SKILL.md)** — Red。テスト種別ごとの作法で失敗する Vitest テストを 1 本だけ書く。
 - **[tdd-green](skills/tdd-green/SKILL.md)** — Green。テストを通す最小実装（境界の遵守・アクセシブルな markup・TanStack Query・OpenAPI の型）。
@@ -119,3 +119,15 @@ lib/                         … 純粋関数・API クライアント。node �
 計画フェーズは状態 JSON を書き出すため、Plan モードではなく通常モードで実行してください。
 
 1 つのワークフローは計画から最適化まで同じセッションで進めるのが基本です（計画時の分析や判断の経緯が次のフェーズに活きるため）。状態 JSON は中断・compact からの再開用に書き出されます。
+
+## 設定の置き場所（モノレポ）
+
+設定は設定ルート `$TDD_ROOT` の `.claude/skills/_shared-tdd/` に置きます（既定はリポジトリのルート）。ワークフローの状態も `$TDD_ROOT/.claude/tdd-workflow/` に書きます。`project-settings.md` の 1 行目の `<!-- tdd-plugin: tdd-nextjs -->` で、どのプラグインの設定かを見分けます。
+
+- モノレポでスタックごとに別の tdd-* プラグインを使うとき（例: `backend/` に tdd-go、`frontend/` に tdd-nextjs）、`/tdd-bootstrap` はルートに別のプラグインの設定があれば上書きせず、このスタックのディレクトリ（例: `frontend/.claude/skills/_shared-tdd/`）に置く案を出します
+- `/tdd` は作業ディレクトリから上へ辿って最も近い、このプラグインの設定を使います。別のプラグインの設定は読みません。上に無ければリポジトリの下を探します
+- パスとテスト実行コマンドは `$TDD_ROOT` を起点に書き、`cd "$TDD_ROOT" && …` で実行します
+- この仕組みより前に作った設定（1 行目に印が無いもの）は、`/tdd` が初回に確かめてから印を足します
+
+詳しくは [`skills/tdd/references/settings-root.md`](skills/tdd/references/settings-root.md)。
+

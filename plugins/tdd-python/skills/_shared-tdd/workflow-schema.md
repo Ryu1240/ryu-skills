@@ -1,6 +1,6 @@
 # ワークフロー状態スキーマ（正準・単一情報源）
 
-> `.claude/tdd-workflow/workflow-{id}.json` と `current-cycle.json` の唯一の正しい形。
+> `$TDD_ROOT/.claude/tdd-workflow/workflow-{id}.json` と `current-cycle.json` の唯一の正しい形。
 > 全スキルはこのスキーマで読み書きする。キー名の別名・揺れは禁止（別名が混在すると別インスタンスが状態を読めなくなる）。
 
 ## キー名の固定（別名禁止）
@@ -19,6 +19,7 @@
 {
   "schema_version": 1,                       // 必須。将来の移行用
   "workflow_id": "tdd-YYYYMMDD-HHMMSS",       // 必須
+  "settings_root": ".",                      // 設定ルート（$TDD_ROOT。リポジトリのルートからの相対、ルートなら "."）。/tdd の Phase 0 で決めた値
   "status": "planning_done | in_progress | done",  // 必須
   "task_title": "string",                     // 必須
   "task_content": "string",                   // 必須。要件の本文

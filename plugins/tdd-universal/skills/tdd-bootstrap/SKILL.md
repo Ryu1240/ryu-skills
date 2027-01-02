@@ -21,7 +21,9 @@ examples:
     description: 既に _shared-tdd/ がある場合でも再生成（上書き）する。
 ---
 
-任意の言語のプロジェクトを走査し、`.claude/skills/_shared-tdd/` 配下に project-settings.md を含む 4 ファイルを生成する。
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
+任意の言語のプロジェクトを走査し、`$TDD_ROOT/.claude/skills/_shared-tdd/` 配下に project-settings.md を含む 4 ファイルを生成する。
 
 このスキルの役割は「検出できるものは自動で埋め、できないものはユーザーに聞く」こと。専用プラグイン（tdd-rails / tdd-python / tdd-frontend / tdd-node / tdd-go / tdd-rust / tdd-monorepo）が無いスタックでも TDD ワークフローを成立させるための入口。`/tdd` の Phase 0 から自動呼び出しされるほか、単独でも実行できる。
 
@@ -29,11 +31,23 @@ examples:
 
 ## 引数
 
-- `--force`: 既存の `.claude/skills/_shared-tdd/` を上書きする。未指定で既存ファイルがある場合は確認のうえ中断（または `[o]` で上書き）。
+- `--force`: 既存の `$TDD_ROOT/.claude/skills/_shared-tdd/` を上書きする。未指定で既存ファイルがある場合は確認のうえ中断（または `[o]` で上書き）。
+
+## Step 0: 置き場所（設定ルート `$TDD_ROOT`）を決める
+
+`${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「置き場所（bootstrap）」に従う。要点:
+
+- `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-universal` を実行する。`root:` があれば、そこが既存の設定（Step 1 の上書き判定の対象）
+- 既定の置き場所はリポジトリのルート。ルートに別のプラグインの設定（`other: . (<名前>)`）があれば、ルートには書かず、上書きもしない。Step 2 の走査で見つけたこのスタックのディレクトリ（マニフェストのあるディレクトリ）を `$TDD_ROOT` にする案を出し、Step 4 の承認で一緒に確かめる
+- スタックのディレクトリもルートで、ルートが別のプラグインに使われているなら、何も書かずに止まる
+- 生成する `project-settings.md` の 1 行目は `<!-- tdd-plugin: tdd-universal -->`（テンプレに入っている。消さない）。パスとテスト実行コマンドは `$TDD_ROOT` を起点に書く
+- Step 6 の ignore の確認と追記は `$TDD_ROOT/.claude/tdd-workflow/` に対して行う
+
+以降の `$TDD_ROOT` はここで決めたディレクトリ。
 
 ## Step 1: 上書き判定
 
-`.claude/skills/_shared-tdd/project-settings.md` を Read：
+`$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` を Read：
 
 - 存在しない → Step 2 へ
 - 存在するが `{{` プレースホルダが残る（未 bootstrap のテンプレ）→ Step 2 へ（埋めに行く）
@@ -154,7 +168,7 @@ examples:
 検出値 + ヒアリング結果を統合し、生成される project-settings.md の全項目を一覧提示：
 
 ```
-↑ の内容で `.claude/skills/_shared-tdd/` を生成しますか？
+↑ の内容で `$TDD_ROOT/.claude/skills/_shared-tdd/` を生成しますか？
 [y] 生成 / [e] 個別編集 / [n] 中断
 ```
 
@@ -166,7 +180,7 @@ examples:
 
 ## Step 5: ファイル生成
 
-`.claude/skills/_shared-tdd/` を作成し、以下 4 ファイルを Write：
+`$TDD_ROOT/.claude/skills/_shared-tdd/` を作成し、以下 4 ファイルを Write：
 
 ### 5-1. `project-settings.md`
 plugin 同梱テンプレ（`${CLAUDE_PLUGIN_ROOT}/skills/_shared-tdd/project-settings.md`）を Read し、すべての `{{...}}` を確定値で置換して Write。
@@ -183,11 +197,11 @@ plugin 同梱のテンプレ（`${CLAUDE_PLUGIN_ROOT}/skills/_shared-tdd/{filena
 
 ## Step 6: ワークフロー状態の git 追跡設定（確認）
 
-`/tdd` は実行中に `.claude/tdd-workflow/` へ状態ファイルを書き出す（`workflow-{id}.json` / `current-cycle.json` / `notion-context-*.json` / `optimization-report-*.md`）。これらは開発者ごとの進行中の作業状態であり、コミットするとレビューのノイズや複数人作業時のコンフリクトの原因になる。Notion 連携を使う場合はタスク本文のキャッシュも含まれる。
+`/tdd` は実行中に `$TDD_ROOT/.claude/tdd-workflow/` へ状態ファイルを書き出す（`workflow-{id}.json` / `current-cycle.json` / `notion-context-*.json` / `optimization-report-*.md`）。これらは開発者ごとの進行中の作業状態であり、コミットするとレビューのノイズや複数人作業時のコンフリクトの原因になる。Notion 連携を使う場合はタスク本文のキャッシュも含まれる。
 
 ### 6-1. 現状確認
 ```bash
-git check-ignore -q .claude/tdd-workflow/
+git check-ignore -q $TDD_ROOT/.claude/tdd-workflow/
 ```
 終了コードで判定する（`echo` を繋がない。128 を「未無視」と誤認しないため）:
 - 0（既に無視されている） → 何もせず次へ（サマリで「設定済み」と報告）。
@@ -206,17 +220,17 @@ git check-ignore -q .claude/tdd-workflow/
 
 ```
 # TDD ワークフローの進行状態（開発者ごとの一時ファイル）
-.claude/tdd-workflow/
+$TDD_ROOT/.claude/tdd-workflow/
 ```
 
-追記後に `git check-ignore -q .claude/tdd-workflow/` を再実行し、実際に効いていることを確認する。効いていなければ原因（別の否定パターン等）を提示する。
+追記後に `git check-ignore -q $TDD_ROOT/.claude/tdd-workflow/` を再実行し、実際に効いていることを確認する。効いていなければ原因（別の否定パターン等）を提示する。
 
-> ⚠️ `.claude/skills/_shared-tdd/` はチームで共有すべき設定なので ignore しない。このステップの対象は `.claude/tdd-workflow/` のみ。
+> ⚠️ `$TDD_ROOT/.claude/skills/_shared-tdd/` はチームで共有すべき設定なので ignore しない。このステップの対象は `$TDD_ROOT/.claude/tdd-workflow/` のみ。
 
 ## Step 7: サマリ提示
 
 ```
-✅ Bootstrap 完了 — `.claude/skills/_shared-tdd/`
+✅ Bootstrap 完了 — `$TDD_ROOT/.claude/skills/_shared-tdd/`
 言語: {lang} / ランナー: {runner} / 対象: {package_root}
 
 - project-settings.md  (検出 + ヒアリングから生成)
@@ -238,4 +252,4 @@ git check-ignore -q .claude/tdd-workflow/
 - マニフェストが1つも見つからない: 「言語を自動判定できませんでした」と伝え、Step 3 の優先度1をすべてヒアリングして生成する（自動検出ゼロでも対話だけで成立させる）。
 - 既存テストが0件: ケース記述スタイル・独立性の担保方法を実物から抽出できないため、両方ヒアリングする。「最初のテストがこのリポの流儀を決める」ことを伝える。
 - 専用プラグインが存在するスタックだった場合（Rails / Python+pytest / Vue+Vitest / TS+Node バックエンド / Go / Rust / Rails+Vue モノレポ）: その旨を提示し、`tdd-rails` / `tdd-python` / `tdd-frontend` / `tdd-node` / `tdd-go` / `tdd-rust` / `tdd-monorepo` の方が言語固有の作法まで踏み込めることを案内する。ただしユーザーがこのまま汎用版で進めたい場合はそのまま生成する（強制しない）。
-- 既存 `.claude/skills/_shared-tdd/` がある状態で `--force` 未指定 → 承認なしに上書きしない。
+- 既存 `$TDD_ROOT/.claude/skills/_shared-tdd/` がある状態で `--force` 未指定 → 承認なしに上書きしない。

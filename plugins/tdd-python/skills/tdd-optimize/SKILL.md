@@ -18,14 +18,16 @@ examples:
     description: Standalone mode - optimize a single test file
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 TDD 完了後の pytest テスト最適化。テストの独立性を保ったまま、重複 fixture 読み込み・冗長 assert・類似テスト関数を集約し可読性/保守性を上げる。
 
 > このスキルは承認後にファイルを編集する（`agent: Explore` を付けない — Explore は Write/Edit を持たず、承認後の適用が空振りする）。
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（現行構成・`load_json`・docker 実行・未導入ツール）
-- `.claude/skills/_shared-tdd/state-machine.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（現行構成・`load_json`・docker 実行・未導入ツール）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/state-machine.md`
 
 ## モード判定
 - `$0` が `tdd-` で始まる → ワークフローモード（`workflow-{id}.json` の `completed_cycles` から `test_files` を収集。`$1` 指定でファイル限定）。
@@ -64,7 +66,7 @@ parametrize 集約は (同 fixture) かつ (同モデル/関数) かつ (同じ�
 
 ## SP5: Verification（メトリクス・レポート）
 Before/After（関数数・行数・実行時間）を比較。
-`.claude/tdd-workflow/optimization-report-{workflow_id}-{date}.md` に Write（メトリクス表・実行ステップ・独立性検証結果・適用パターン）。
+`$TDD_ROOT/.claude/tdd-workflow/optimization-report-{workflow_id}-{date}.md` に Write（メトリクス表・実行ステップ・独立性検証結果・適用パターン）。
 最終サマリを簡潔表示。
 
 ## 原則

@@ -18,13 +18,15 @@ examples:
     description: Review coverage for the completed workflow
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 TDD 完了後、taskcli のテスト網羅性を「対象 × テストカテゴリ」のマトリクスで分析し、不足テストを追加する。
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（現行構成・テストファイル選択表・pytest-cov 未導入）
-- `.claude/skills/_shared-tdd/workflow-schema.md`
-- `.claude/skills/_shared-tdd/commit-convention.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（現行構成・テストファイル選択表・pytest-cov 未導入）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/commit-convention.md`
 
 > pytest-cov は未導入のため coverage% は使わない。「対象 × カテゴリ」のマトリクスで漏れを検出する。
 

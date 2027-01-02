@@ -20,12 +20,14 @@ examples:
     description: Execute Red phase for the current cycle
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 TDD の Red フェーズ。今サイクルのテストを1つだけ（1つのテスト関数）追加し、期待通り失敗することを確認する。
 
 ## 共通契約
 このセッションでまだ読んでいない（または compact 後で内容が手元にない）ときだけ Read する。`/tdd` から続けて呼ばれた場合は読み込み済み。
-- `.claude/skills/_shared-tdd/project-settings.md`（レイヤー構成・パス・不変条件・テストコマンド）
-- `.claude/skills/_shared-tdd/workflow-schema.md` / `state-machine.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（レイヤー構成・パス・不変条件・テストコマンド）
+- `$TDD_ROOT/.claude/skills/_shared-tdd/workflow-schema.md` / `state-machine.md`
 
 > 🔴 一度に1テストケースのみ。複数追加は不変条件違反。
 

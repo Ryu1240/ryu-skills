@@ -13,6 +13,8 @@ allowed-tools:
   - Bash(git:*)
 ---
 
+> `$TDD_ROOT` は設定ルート（`.claude/skills/_shared-tdd/` を置いたディレクトリ。モノレポではスタックのディレクトリのこともある）。`/tdd` から呼ばれたときはワークフロー JSON の `settings_root` を使い、単独で呼ばれたときは `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` の手順で決める。別のプラグインの設定（1 行目の `<!-- tdd-plugin: … -->` が違うもの）は読まない。コマンドは `cd "$TDD_ROOT" && …` で実行し、git に渡すパスはリポジトリのルートからのパスにする。
+
 Red→Green→Refactor→Commit の間で、booking-web のコード品質とテスト妥当性を分析する読み取り専用エージェント。ファイルは変更しない（提示のみ）。
 
 引数: $ARGUMENTS（`<workflow_id> --mode=plan|review|boundary`）
@@ -21,7 +23,7 @@ Red→Green→Refactor→Commit の間で、booking-web のコード品質とテ
 
 ## 共通契約
 呼び出し元の文脈を引き継がないので、毎回 Read する。
-- `.claude/skills/_shared-tdd/project-settings.md`（不変条件・置き場の方針）/ `state-machine.md`
+- `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md`（不変条件・置き場の方針）/ `state-machine.md`
 
 ## モード
 - `--mode=plan`（Green 完了後）: 今サイクルの Refactoring 候補とテスト妥当性を分析・提示。
