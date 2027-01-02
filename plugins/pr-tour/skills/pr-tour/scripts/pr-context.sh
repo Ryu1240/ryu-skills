@@ -12,6 +12,8 @@
 # 出力の見方:
 #   [meta]    PR 番号・タイトル・URL・base/head・SHA・作業ツリーとの一致
 #   [plan]    既存プランの有無（更新時刻・セッション・記録 head とのズレ）
+#   [stack]   base が既定ブランチでないとき、下の PR を辿って各 head が上の head に含まれるか（aligned: yes|no）、
+#             スタック全体の base（stack_base）と、plan-step.py --check-tags に渡す引数（check_tags_args）
 #   [body]    PR 本文（先頭 40 行）
 #   [commits] head 側のコミット（merge-base 以降）
 #   [files]   レイヤー順に並べた変更ファイル。列は  レイヤー<TAB>状態<TAB>+追加/-削除<TAB>パス
@@ -169,8 +171,104 @@ else
 fi
 echo
 
+# スタック PR（base が既定ブランチでない）では、下の PR の head が上の PR の head に含まれていないと、
+# ツアーの head に下の PR の後からの修正（レビュー対応など）が入っておらず、マージされるコードと食い違う。
+# merge-async も「linear descendant でない」で失敗する。base を辿って各段を git merge-base --is-ancestor で確かめる。
+echo "[stack]"
+if [ "$STATE" = "MERGED" ]; then
+  echo "skip: マージ済み PR（揃いの確認は open なスタックだけ）"
+elif [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+  echo "none: base が既定ブランチ（$DEFAULT_BRANCH）。スタックではない"
+elif [ -z "$GH" ]; then
+  echo "unknown: gh が無いので下の PR を辿れない。base ブランチ $BASE_REF の先端が head に含まれるかだけ見る"
+  if git merge-base --is-ancestor "$BASE_LOCAL" "$HEAD_LOCAL"; then
+    echo "  $BASE_REF ⊂ head: yes"
+  else
+    echo "  $BASE_REF ⊂ head: no（$BASE_REF にあって head に無いコミット $(git rev-list --count "$HEAD_LOCAL..$BASE_LOCAL") 件）"
+    git log -n 10 --format='    %h %s' "$HEAD_LOCAL..$BASE_LOCAL"
+    echo "  aligned: no"
+  fi
+else
+  UPPER_LABEL="#${PR_NUMBER:-$HEAD_REF}"; UPPER_REF="$HEAD_LOCAL"; LOWER_BRANCH="$BASE_REF"
+  CHAIN="$UPPER_LABEL=$HEAD_LOCAL"; ALIGNED=yes; RESOLVED=yes; DEPTH=0
+  # open な PR が head にある base ブランチだけをスタックの段として辿る。PR の無いブランチ（develop など）や
+  # マージ済みの下の PR に着いたら、そこをスタック全体の base にして止める（段として揃いを判定しない）
+  while [ "$LOWER_BRANCH" != "$DEFAULT_BRANCH" ]; do
+    if [ "$DEPTH" -ge 10 ]; then
+      echo "  10 段を超えたので辿るのを止めた（$LOWER_BRANCH より下は見ていない）"; RESOLVED=no; break
+    fi
+    DEPTH=$((DEPTH + 1))
+    # gh pr list --head はブランチ名だけで照合するので、フォークから出た同名ブランチの PR を除く。
+    # gh が失敗したら（レート制限・認証・ネットワーク）「PR が無い」とは言えないので、辿れなかった扱いにする
+    if ! LOWER_ALL="$($GH pr list --head "$LOWER_BRANCH" --state open --json number,baseRefName,isCrossRepository --limit 20 2>/dev/null)"; then
+      echo "  $LOWER_BRANCH: gh pr list が失敗した。下の PR があるか分からない"; RESOLVED=no; break
+    fi
+    LOWER="$(printf '%s' "$LOWER_ALL" | jq -c '[.[] | select(.isCrossRepository | not)]' 2>/dev/null || echo 'x')"
+    LOWER_COUNT="$(printf '%s' "$LOWER" | jq -r 'length' 2>/dev/null || echo '?')"
+    if [ "$LOWER_COUNT" = "?" ]; then
+      echo "  $LOWER_BRANCH: gh pr list の出力を読めない"; RESOLVED=no; break
+    elif [ "$LOWER_COUNT" -gt 1 ]; then
+      echo "  $LOWER_BRANCH: head が $LOWER_BRANCH の open な PR が $LOWER_COUNT 件ある（$(printf '%s' "$LOWER" | jq -r '[.[].number | "#\(.)"] | join(" ")')）。どれが下の段か決められない"; RESOLVED=no; break
+    fi
+    LOWER_NUM="$(printf '%s' "$LOWER" | jq -r '.[0].number // ""')"
+    # 長く生きる統合ブランチ（git-flow の develop、release/* など）は、その上の PR がスタックでなくても
+    # develop → main のリリース PR が開いていることがある。名前だけでは決められないので、open な PR があれば
+    # 揃いを判定せず unknown にしてユーザーに確かめる。PR が無ければ、ここをスタック全体の base にする
+    case "$LOWER_BRANCH" in
+      develop|development|dev|staging|trunk|master|main|release|release/*|releases/*|hotfix/*)
+        if [ -n "$LOWER_NUM" ]; then
+          echo "  $LOWER_BRANCH: 統合ブランチの名前だが open な PR #$LOWER_NUM がある。スタックの段（揃いを確かめる）か、リリース PR（ここが base）かをユーザーに確かめる"; RESOLVED=no; break
+        fi ;;
+    esac
+    if [ -z "$LOWER_NUM" ]; then
+      echo "  $LOWER_BRANCH: open な PR が無い。ここをスタック全体の base とする"; break
+    fi
+    LABEL="#$LOWER_NUM"; LOWER_REF="refs/pr-tour/$ID/stack/$LOWER_NUM"
+    if ! git fetch -q origin "+refs/heads/$LOWER_BRANCH:$LOWER_REF" 2>/dev/null; then
+      echo "  $LABEL ($LOWER_BRANCH): origin から取れない。ここより下は辿れない"; RESOLVED=no; break
+    fi
+    if git merge-base --is-ancestor "$LOWER_REF" "$UPPER_REF"; then
+      echo "  $LABEL ($LOWER_BRANCH $(git rev-parse --short "$LOWER_REF")) ⊂ $UPPER_LABEL: yes"
+    else
+      ALIGNED=no
+      echo "  $LABEL ($LOWER_BRANCH $(git rev-parse --short "$LOWER_REF")) ⊂ $UPPER_LABEL: no（$LABEL にあって $UPPER_LABEL に無いコミット $(git rev-list --count "$UPPER_REF..$LOWER_REF") 件。先頭 10 件）"
+      git log -n 10 --format='    %h %s' "$UPPER_REF..$LOWER_REF"
+    fi
+    CHAIN="$LABEL=$LOWER_REF $CHAIN"
+    UPPER_LABEL="$LABEL"; UPPER_REF="$LOWER_REF"
+    LOWER_BRANCH="$(printf '%s' "$LOWER" | jq -r '.[0].baseRefName')"
+  done
+  BOTTOM_BASE="$LOWER_BRANCH"
+  [ "$RESOLVED" = yes ] && [ "$CHAIN" = "#${PR_NUMBER:-$HEAD_REF}=$HEAD_LOCAL" ] && echo "  下に open な PR が無い（base は $BASE_REF）。スタックではない"
+  # 下まで辿れなかったら、見た段が揃っていても全体が揃っているとは言えない
+  [ "$RESOLVED" = no ] && [ "$ALIGNED" = yes ] && ALIGNED=unknown
+  case "$ALIGNED" in
+    no) echo "aligned: no（ツアーを始める前にユーザーに伝える。下の PR から順に rebase で揃えてもらうか、揃っていない前提で歩くかを選んでもらう）" ;;
+    unknown) echo "aligned: unknown（スタックを下まで辿れなかった。ツアーを始める前にユーザーに伝え、下の PR を確かめてもらう）" ;;
+    *) echo "aligned: yes" ;;
+  esac
+  echo "chain（下から）: $CHAIN"
+  # スタック全体を 1 つのツアーで歩くときの base（一番下の PR の base）。前回の実行の古い ref を指さないよう、先に消す
+  STACK_BASE="refs/pr-tour/$ID/stack-base"
+  git update-ref -d "$STACK_BASE" 2>/dev/null || true
+  if [ "$RESOLVED" = yes ] && git fetch -q origin "+refs/heads/$BOTTOM_BASE:$STACK_BASE" 2>/dev/null; then
+    echo "stack_base: $STACK_BASE ($BOTTOM_BASE $(git rev-parse --short "$STACK_BASE"))"
+    echo "stack_diff_cmd: git diff $STACK_BASE...$HEAD_LOCAL"
+    # スタック全体を 1 つのツアーで歩くときだけ使う引数。[files] / [commits] はこの PR の base 基準なので、
+    # スタック全体の変更ファイルとコミットは stack_files_cmd / stack_commits_cmd で取る
+    echo "stack_files_cmd: git diff --name-status -M $STACK_BASE...$HEAD_LOCAL"
+    echo "stack_commits_cmd: git log --no-merges --format='%h %s' $STACK_BASE..$HEAD_LOCAL"
+    printf 'check_tags_args: --base %s --head %s' "$STACK_BASE" "$HEAD_LOCAL"
+    for x in $CHAIN; do printf ' --pr "%s"' "$x"; done
+    echo
+  else
+    echo "stack_base: unknown（$([ "$RESOLVED" = yes ] && echo "$BOTTOM_BASE が origin から取れない" || echo "スタックを下まで辿れなかった")）。check_tags_args は出さない。base は手で決めてユーザーに確かめる"
+  fi
+fi
+echo
+
 echo "[body]"
-if [ -n "$BODY" ]; then printf '%s\n' "$BODY" | head -40; else echo "（PR 本文なし）"; fi
+if [ -n "$BODY" ]; then printf '%s\n' "$BODY" | sed -n '1,40p'; else echo "（PR 本文なし）"; fi
 echo
 
 echo "[commits]"
