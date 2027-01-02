@@ -4,6 +4,7 @@ description: TDD の Commit フェーズ（あらゆる言語向け）。完了�
 argument-hint: <workflow_id>
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit

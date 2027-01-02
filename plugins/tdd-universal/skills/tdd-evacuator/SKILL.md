@@ -8,6 +8,7 @@ model: opus
 background: false
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Grep
   - Glob

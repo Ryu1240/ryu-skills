@@ -5,6 +5,7 @@ argument-hint: <workflow_id_or_test_file_path> [test_file_path]
 model: opus
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit

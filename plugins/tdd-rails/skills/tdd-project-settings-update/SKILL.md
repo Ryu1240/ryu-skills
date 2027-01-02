@@ -4,6 +4,7 @@ description: tdd-rails スキル群の共通設定 .claude/skills/_shared-tdd/pr
 argument-hint: <update-instructions>
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Edit
   - Write

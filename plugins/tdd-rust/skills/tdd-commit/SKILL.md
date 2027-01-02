@@ -4,6 +4,7 @@ description: TDD の Commit フェーズ。完了したサイクルを cargo fmt
 argument-hint: <workflow_id>
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit

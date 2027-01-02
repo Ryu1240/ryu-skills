@@ -5,6 +5,7 @@ argument-hint: [--force]
 model: opus
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Glob
@@ -34,8 +35,8 @@ examples:
 `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「置き場所（bootstrap）」に従う。要点（手順は番号ではなく名前で指す）:
 
 - `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-monorepo` を実行する。`root:` があれば、そこが既存の設定（上書き判定の対象）。`candidate:`（別の場所にあるこのプラグインの設定）は既存の設定として扱わず、上書きもしない
-- tdd-monorepo の置き場所はリポジトリのルートに限る（1 つの設定で backend と frontend を扱うため、片方のディレクトリには置かない）。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、何も書かずに止まり、「別のプラグインの設定をそのスタックのディレクトリに移してから実行してください」と伝える（印の無い設定は、ユーザーが「このプラグインのもの」と確かめたときだけ既存の設定として扱う）
-- 置き場所が決まったら、書く前にその場所の `project-settings.md` をもう一度確かめ、あれば上書き判定をやり直す（別のプラグインの設定・印の無い設定は `--force` でも上書きしない）
+- tdd-monorepo の置き場所はリポジトリのルートに限る（1 つの設定で backend と frontend を扱うため、片方のディレクトリには置かない）。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、何も書かずに止まり、「別のプラグインの設定をそのスタックのディレクトリに移してから実行してください」と伝える。印の無い設定は、その場で見出しと場所を見せて「このプラグインの設定か」を聞き（`/tdd-monorepo:tdd` から答えが渡されていれば聞き直さない）、そうなら既存の設定として扱う（上書き判定の対象。`--force` なら上書きしてよい）
+- 置き場所が決まったら、書く前にその場所の `project-settings.md` をもう一度確かめ、あれば上書き判定をやり直す（別のプラグインの設定と、このプラグインのものだと確かめていない印の無い設定は `--force` でも上書きしない）
 - 生成する `project-settings.md` の 1 行目は `<!-- tdd-plugin: tdd-monorepo -->`（テンプレに入っている。消さない）。パスとテスト実行コマンドは `$TDD_ROOT` を起点に書く
 - ワークフロー状態の ignore の確認と追記は `$TDD_ROOT` で行う（`cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/`）
 
@@ -158,7 +159,7 @@ cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/
 
 次のステップ:
 1. project-settings.md を開いて検出に漏れた項目を補完
-2. /tdd "<タスク>" で TDD ワークフロー開始（backend/frontend は自動判定）
+2. /tdd-monorepo:tdd "<タスク>" で TDD ワークフロー開始（backend/frontend は自動判定）
 ```
 
 > サマリにはワークフロー状態の git 追跡設定の結果（`.gitignore` に追加 / `.git/info/exclude` に追加 / 除外しない / 既に設定済み）を 1 行含める。

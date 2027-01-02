@@ -5,6 +5,7 @@ argument-hint: [--force]
 model: opus
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Glob
@@ -34,9 +35,10 @@ Rails プロジェクトを走査し、`$TDD_ROOT/.claude/skills/_shared-tdd/` �
 `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「置き場所（bootstrap）」に従う。要点（手順は番号ではなく名前で指す）:
 
 - `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-rails` を実行する。`root:` があれば、そこが既存の設定（上書き判定の対象）。`candidate:`（別の場所にあるこのプラグインの設定）は既存の設定として扱わず、上書きもしない
-- 既定の置き場所はリポジトリのルート。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、ルートには書かず、上書きもしない（印の無い設定は、ユーザーが「このプラグインのもの」と確かめたときだけ既存の設定として扱う。`/tdd-rails:tdd` から「違う」と渡されたら確かめ直さない）。走査で見つけたこのスタックのディレクトリ（マニフェストのあるディレクトリ）を置き場所にする案を出し、承認ゲートで一緒に確かめる
+- 既定の置き場所はリポジトリのルート。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、ルートには書かず、上書きもしない。印の無い設定は、その場で見出しと場所を見せて「このプラグインの設定か」を聞く（`/tdd-rails:tdd` から答えが渡されていれば聞き直さない）。そうなら既存の設定として扱い（上書き判定の対象。`--force` なら上書きしてよい）、違うなら別のプラグインの設定として扱う。ルートに書かないときは、走査で見つけたこのスタックのディレクトリ（マニフェストのあるディレクトリ）を置き場所にする案を出し、承認ゲートで一緒に確かめる
+- `candidate:` があるとき（同じプラグインを別のスタックでも使っている）は、ルートではなく、作業ディレクトリを含むスタックのディレクトリ（作業ディレクトリから上へ辿って最初にマニフェストがあるディレクトリ）を既定の置き場所にする（ルートに置くと、別のスタックからも上へ辿ってその設定を黙って使ってしまう）
 - スタックのディレクトリもルートで、ルートが別のプラグインに使われている（または印の無い設定がある）なら、何も書かずに止まる
-- 置き場所が決まったら、書く前にその場所の `project-settings.md` をもう一度確かめ、あれば上書き判定をやり直す（別のプラグインの設定・印の無い設定は `--force` でも上書きしない）
+- 置き場所が決まったら、書く前にその場所の `project-settings.md` をもう一度確かめ、あれば上書き判定をやり直す（別のプラグインの設定と、このプラグインのものだと確かめていない印の無い設定は `--force` でも上書きしない）
 - 生成する `project-settings.md` の 1 行目は `<!-- tdd-plugin: tdd-rails -->`（テンプレに入っている。消さない）。パスとテスト実行コマンドは `$TDD_ROOT` を起点に書く
 - ワークフロー状態の ignore の確認と追記は `$TDD_ROOT` で行う（`cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/`）
 
@@ -215,7 +217,7 @@ cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/
 
 次のステップ:
 1. project-settings.md を開いて検出に漏れた項目を補完
-2. /tdd "<タスク>" で TDD ワークフロー開始
+2. /tdd-rails:tdd "<タスク>" で TDD ワークフロー開始
 ```
 
 > サマリにはワークフロー状態の git 追跡設定の結果（`.gitignore` に追加 / `.git/info/exclude` に追加 / 除外しない / 既に設定済み）を 1 行含める。

@@ -3,7 +3,7 @@
 > 正本はリポジトリの `shared/tdd/settings-root.md`。各プラグインの `skills/tdd/references/settings-root.md` は
 > `scripts/sync-shared-tdd.sh` で写したもの。プラグイン側を直接直さない。
 > 以下の「このプラグイン」は、このファイルを同梱している tdd-* プラグイン（`.claude-plugin/plugin.json` の `name`）を指す。
-> スクリプトは `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" <name> …` の形で呼ぶ（`<name>` はこのプラグインの名前。スキルの allowed-tools もこの形で許可している）。
+> スクリプトは `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" <name> …` の形で呼ぶ（`<name>` はこのプラグインの名前。スキルの allowed-tools は、この引用符付きの形と引用符なしの形の両方を許可している）。
 
 ## なぜ分けるか
 
@@ -28,6 +28,7 @@
 
    リポジトリの中から `.claude/tdd-workflow/workflow-<workflow_id>.json` を探し、それを置いた設定ルート（印がこのプラグインのもの）を使う。作業ディレクトリがどこでも見つかる。
    `none`（終了コード 6）なら、ID を確かめてもらう（停止）。
+   `unmarked: <dir>`（終了コード 4）なら、JSON はあるがそこの設定に印が無い（この仕組みより前に作ったもの）。3 の表の `unmarked:` と同じく確かめ、このプラグインのものなら `<dir>` を使う（印を足すのを断られても、このワークフローには使ってよい）。
 
 2. それ以外のときは、作業ディレクトリから探す。
 
@@ -61,22 +62,23 @@
 - `.claude/tdd-workflow/` の下のファイルを消す・作る・動かすコマンドも `cd "$TDD_ROOT" && rm .claude/tdd-workflow/…` の形にする（スキルの allowed-tools はこの形で許可している）
 - ワークフロー JSON に記録するファイルのパス（`target_files`・`test_file_path`・`implementation_files` など）も `$TDD_ROOT` を起点にする
 - git も `cd "$TDD_ROOT" && git …` で実行し、パスは `$TDD_ROOT` 起点のまま渡す（`cd "$TDD_ROOT" && git add internal/service/x_test.go`）。ファイル名を出力する `git log` / `git diff` / `git show` には `--relative` を付け、`$TDD_ROOT` 起点のパスで比べる（`git status --short` は作業ディレクトリからの相対で出るので、`cd` した後ならそのまま比べられる）
-- ワークフロー JSON には `settings_root` を書く（必須。書き換えない）。`settings_root` の無い JSON（この仕組みより前に作ったもの）は `"."` とみなす
+- ワークフロー JSON には `settings_root` を書く（必須。書き換えない）。`settings_root` の無い JSON（この仕組みより前に作ったもの）は、JSON を見つけた設定ルートの値（ふつうは `"."`）とみなし、必須キーの確認では欠けていても失敗にしない。次に JSON を書くときに書き足す
 
 ## 置き場所（bootstrap）
 
 bootstrap のプラグインごとの手順（走査・承認・生成・ignore）の前後に、次を行う。手順の番号はプラグインごとに違うので、名前で指す。
 
 1. 決め方の 2 のスクリプトを実行する。`root:` があれば、そこが既存の設定（上書きの確認の対象）。
-   `candidate:` は既存の設定として扱わない（別のスタックの設定かもしれない。上書きしない）。候補として見せるだけにし、置き場所は下の 2〜4 で決める。
+   `candidate:` は既存の設定として扱わない（別のスタックの設定かもしれない。上書きしない）。候補として見せるだけにする。
+   `candidate:` があるとき（同じプラグインを別のスタックでも使っている）は、ルートではなく、作業ディレクトリを含むスタックのディレクトリ（作業ディレクトリから上へ辿って最初にマニフェストがあるディレクトリ）を既定の置き場所にする。ルートに置くと、別のスタックからも上へ辿ってその設定を黙って使ってしまうため。
 2. 既定の置き場所はリポジトリのルート。ただし、ルートに `other:`（別のプラグインの設定）か `unmarked:`（印の無い設定）があるときは、ルートに書かない。上書きもしない。
-   `unmarked:` は、ユーザーが「このプラグインの設定だ」と確かめたときだけ既存の設定として扱う（そのときは上書きの確認の対象。印も足す）。
+   `unmarked:` は、その場で見出しと場所を見せて「このプラグインの設定か」を聞く（`/tdd` から答えが渡されていれば聞き直さない）。そうだと答えられたら既存の設定として扱う（上書きの確認の対象。`--force` なら上書きしてよい。印も足す）。違うなら別のプラグインの設定として扱う。
    代わりに、このスタックのディレクトリ（走査で見つけたマニフェストのあるディレクトリ。`go.mod`・`package.json`・`Gemfile`・`Cargo.toml`・`pyproject.toml` など）を置き場所にする案を出し、承認ゲートで一緒に確かめる。
    例: ルートに tdd-go の設定があり、tdd-nextjs が `frontend/package.json` を見つけた → `frontend/.claude/skills/_shared-tdd/` を提案する。
 3. スタックのディレクトリもリポジトリのルート（マニフェストがルートにある）で、ルートが別のプラグインに使われているときは、書かずに止まる。
    「ルートの設定は <名前> のもの。このプラグインの設定を置く別のディレクトリを指定するか、どちらかのスタックをディレクトリに分けてください」と伝える。
 4. ユーザーがディレクトリを指定したら、そこを置き場所にする。指定先にも `other:` / `unmarked:` があれば 3 と同じく止まる。
-5. 置き場所が決まったら（承認ゲートの後、書く前に）、その場所の `.claude/skills/_shared-tdd/project-settings.md` をもう一度確かめる。あれば、印を見たうえで上書きの確認をやり直す（別のプラグインのものなら書かずに止まる）。`--force` でも、別のプラグインの設定と印の無い設定は上書きしない。
+5. 置き場所が決まったら（承認ゲートの後、書く前に）、その場所の `.claude/skills/_shared-tdd/project-settings.md` をもう一度確かめる。あれば、印を見たうえで上書きの確認をやり直す（別のプラグインのものなら書かずに止まる）。`--force` でも、別のプラグインの設定と、このプラグインのものだと確かめていない印の無い設定は上書きしない。
 6. 書く `project-settings.md` の 1 行目に `<!-- tdd-plugin: <name> -->` を置く。パスとコマンドは置き場所を起点に書く。
 7. ワークフローの状態の ignore は `cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/` で確かめる。`.gitignore` に書く行は `{settings_root}/.claude/tdd-workflow/`。ルートなら `.claude/tdd-workflow/`（先頭に `./` を付けない。付けると何も無視されない）。
 

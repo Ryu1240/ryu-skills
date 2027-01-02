@@ -9,11 +9,11 @@
 #
 # 探し方:
 #   --workflow あり: リポジトリの中から .claude/tdd-workflow/workflow-<id>.json を探し、それを置いた設定ルートを使う
-#                    （設定の印がこのプラグインのものであることも確かめる）。別の作業ディレクトリから再開しても見つかる
+#                    （設定の印がこのプラグインのものであることも確かめる。印が無ければ unmarked: で exit 4）。別の作業ディレクトリから再開しても見つかる
 #   1. 探し始めるディレクトリ（既定はカレント）からリポジトリのルートまで上へ辿り、
 #      .claude/skills/_shared-tdd/project-settings.md の先頭の <!-- tdd-plugin: <名前> --> が
 #      このプラグインのものを探す。最も近いものを使う。別のプラグインの設定は読まずに飛ばす
-#   2. 上に無ければ、リポジトリの中の git が見ているファイル（追跡中と、無視されていない未追跡）から探し、
+#   2. 上に無ければ、リポジトリの中の git が見ているファイル（追跡中と、無視されていない未追跡。何も無ければ無視されているものも）から探し、
 #      このプラグインのものを候補（candidate）として出す。作業ディレクトリの祖先ではないので、黙っては使わない
 #      （同じプラグインを別のスタックで使っているだけかもしれない）。git の管理下でなければ下は探さない
 #
@@ -33,12 +33,14 @@ set -uo pipefail
 PLUGIN="${1:-}"
 [ $# -gt 0 ] && shift
 WORKFLOW=""
-if [ "${1:-}" = "--workflow" ]; then
-  WORKFLOW="${2:-}"
-  [ $# -ge 2 ] && shift 2 || shift $#
-fi
-START_ARG="${1:-$PWD}"
-if [ -z "$PLUGIN" ]; then
+START_ARG="$PWD"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --workflow) WORKFLOW="${2:-}"; [ $# -ge 2 ] && shift 2 || shift ;;
+    *) START_ARG="$1"; shift ;;
+  esac
+done
+if [ -z "$PLUGIN" ] || [ "${PLUGIN#-}" != "$PLUGIN" ]; then
   echo "usage: find-settings-root.sh <プラグイン名> [--workflow <workflow_id>] [<探し始めるディレクトリ>]" >&2
   exit 64
 fi
@@ -85,16 +87,20 @@ found() {
   finish
   exit 0
 }
-# git が見ているファイルから、パスの末尾が $1 のものを列挙する（リポジトリのルートからの相対）。
-# 既定は追跡中 + 無視されていない未追跡。$2 を付けると無視されている未追跡も入れる（ワークフローの状態は ignore されるため）。
-# リポジトリの中に置いた別の worktree（.git を持つディレクトリ）の中には入らない
+# git が見ているファイルから、パスの末尾が $1 のものを列挙する（リポジトリのルートからの相対。NUL 区切り）。
+# 既定は追跡中 + 無視されていない未追跡。$2 を付けると無視されている未追跡も入れる。
+# 日本語などのパスも引用されないよう core.quotePath=false と -z で読む。
+# ignore されたリポジトリ内の worktree は "dir/" の 1 行で出てくるので、末尾が $1 の行だけを残して捨てる
 list_git() {
+  local f
   {
-    git -C "$TOP" ls-files --cached --others --exclude-standard -- "$1" ":(glob)**/$1"
+    git -c core.quotePath=false -C "$TOP" ls-files -z --cached --others --exclude-standard -- "$1" ":(glob)**/$1"
     if [ -n "${2:-}" ]; then
-      git -C "$TOP" ls-files --others --ignored --exclude-standard -- "$1" ":(glob)**/$1"
+      git -c core.quotePath=false -C "$TOP" ls-files -z --others --ignored --exclude-standard -- "$1" ":(glob)**/$1"
     fi
-  } 2>/dev/null | sort -u
+  } 2>/dev/null | while IFS= read -r -d '' f; do
+    case "$f" in "$1" | */"$1") printf '%s\0' "$f" ;; esac
+  done
 }
 dir_of() {
   # "<dir>/<suffix>" または "<suffix>" から <dir> を取り出す（ルートなら "."）
@@ -108,20 +114,26 @@ if [ -n "$WORKFLOW" ]; then
   WF=".claude/tdd-workflow/workflow-$WORKFLOW.json"
   MINE=()
   if [ "$IN_GIT" = 1 ]; then
-    while IFS= read -r f; do
+    while IFS= read -r -d '' f; do
       [ -n "$f" ] || continue
       d="$(dir_of "$f" "$WF")"
       m="$(marker "$(abs "$d")/$REL")"
       if [ "$m" = "$PLUGIN" ]; then MINE+=("$d"); else note "$d" "$m"; fi
-    done < <(list_git "$WF" ignored)
-  elif [ -f "$TOP/$WF" ] && [ "$(marker "$TOP/$REL")" = "$PLUGIN" ]; then
-    MINE+=(".")
+    done < <(list_git "$WF" ignored | sort -z -u)
+  elif [ -f "$TOP/$WF" ]; then
+    m="$(marker "$TOP/$REL")"
+    if [ "$m" = "$PLUGIN" ]; then MINE+=("."); else note "." "$m"; fi
   fi
   if [ "${#MINE[@]}" -eq 1 ]; then found "${MINE[0]}" workflow; fi
   if [ "${#MINE[@]}" -gt 1 ]; then
     for x in "${MINE[@]}"; do echo "candidate: $x"; done
     finish
     exit 5
+  fi
+  # ワークフロー JSON はあるが、そこの設定に印が無い（この仕組みより前の設定）→ 引数なしのときと同じ確認に回す
+  if [ "${#UNMARKED[@]}" -gt 0 ]; then
+    finish
+    exit 4
   fi
   echo "none"
   finish
@@ -144,13 +156,26 @@ done
 
 # 2. 下を探す（候補として出すだけ）
 MINE=()
-if [ "$IN_GIT" = 1 ]; then
-  while IFS= read -r f; do
+scan_down() {
+  local f d m
+  while IFS= read -r -d '' f; do
     [ -n "$f" ] || continue
     d="$(dir_of "$f" "$REL")"
     m="$(marker "$(abs "$d")/$REL")"
-    if [ "$m" = "$PLUGIN" ]; then MINE+=("$d"); else note "$d" "$m"; fi
-  done < <(list_git "$REL")
+    if [ "$m" = "$PLUGIN" ]; then
+      for x in "${MINE[@]+"${MINE[@]}"}"; do [ "$x" = "$d" ] && continue 2; done
+      MINE+=("$d")
+    else
+      note "$d" "$m"
+    fi
+  done < <(list_git "$REL" ${1:+ignored} | sort -z -u)
+}
+if [ "$IN_GIT" = 1 ]; then
+  scan_down
+  # 何も見つからなければ、ignore された場所（.claude/ を丸ごと ignore しているリポジトリなど）も見る
+  if [ "${#MINE[@]}" -eq 0 ] && [ "${#OTHERS[@]}" -eq 0 ] && [ "${#UNMARKED[@]}" -eq 0 ]; then
+    scan_down ignored
+  fi
 fi
 
 if [ "${#MINE[@]}" -gt 0 ]; then

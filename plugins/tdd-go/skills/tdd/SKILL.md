@@ -5,6 +5,7 @@ argument-hint: <task_url_or_text_or_workflow_id>[ -- <additional_instructions>] 
 model: opus
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Skill
   - ToolSearch
   - TaskCreate
@@ -51,7 +52,7 @@ shipment-api（Go バックエンド）に対して、完全な TDD ワークフ
 ### 0-0. 設定ルートを決める
 
 `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「決め方」で `$TDD_ROOT`（絶対パス）と `settings_root`（リポジトリのルートからの相対）を決める。
-- 引数がワークフロー ID（`tdd-YYYYMMDD-HHMMSS`）なら `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go --workflow <id>`。ワークフロー JSON の置き場所から決まるので、別の作業ディレクトリから再開しても見つかる。見つからなければ ID を確かめてもらう（停止）
+- 引数がワークフロー ID（`tdd-YYYYMMDD-HHMMSS`）なら `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go --workflow <id>`。ワークフロー JSON の置き場所から決まるので、別の作業ディレクトリから再開しても見つかる。見つからなければ（exit 6）ID を確かめてもらう（停止）。`unmarked:`（exit 4）なら、JSON はあるがそこの設定に印が無い（この仕組みより前の設定）ので、下の `unmarked:` と同じく確かめる（印を足すのを断られても、このワークフローには使ってよい）
 - それ以外は `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-go`。作業ディレクトリから上へ辿って最も近い、このプラグイン（`tdd-go`）の設定を使い、別のプラグインの設定（`other:`）は読まない
 - `none` なら下の 1（不在）へ。`candidate:` は別の場所にあるこのプラグインの設定なので、候補を見せて「どれを使うか / このスタック用に bootstrap するか」を聞く（停止）。印の無い設定（`unmarked:`）は見出しを見せて確かめる（停止）。「このプラグインのものではない」と答えられたら、bootstrap に進むときにその答えも渡す
 
@@ -61,7 +62,7 @@ shipment-api（Go バックエンド）に対して、完全な TDD ワークフ
    ```
    ⚠️ `$TDD_ROOT/.claude/skills/_shared-tdd/project-settings.md` が見つかりません。
    このプロジェクト用の TDD 設定を生成しますか？
-   [y] /tdd-bootstrap を実行 / [n] 中断
+   [y] /tdd-go:tdd-bootstrap を実行 / [n] 中断
    ```
    - `[y]` → `Skill(tdd-go:tdd-bootstrap)` を起動。完了後に Phase 0 から再実行。
    - `[n]` → 中断（Phase 1 以降へは進まない）。
@@ -70,7 +71,7 @@ shipment-api（Go バックエンド）に対して、完全な TDD ワークフ
    ```
    ⚠️ project-settings.md がサンプル設定（shipment-api）のままです。
    このプロジェクト用に書き換えますか？
-   [y] /tdd-bootstrap を実行 / [s] このまま続行 / [n] 中断
+   [y] /tdd-go:tdd-bootstrap を実行 / [s] このまま続行 / [n] 中断
    ```
    - `[y]` → `Skill(tdd-go:tdd-bootstrap)` 起動。完了後 Phase 0 から再実行。
    - `[s]` → 警告を残したまま引数解析へ進む（既定値ベースで動作。パスが空振りする可能性あり）。
@@ -97,7 +98,7 @@ shipment-api（Go バックエンド）に対して、完全な TDD ワークフ
 | URL でも workflow_id でもない自由テキスト | — | 計画（Phase 1b→2→3） |
 | 空（引数なし） | — | 再開検出 → 無ければ Phase 1c |
 | `tdd-YYYYMMDD-HHMMSS` 形式 | None | 実行（Phase 4、`current_cycle` 継続） |
-| `tdd-...` 形式 | 非 None | 動的更新: `tdd-workflow-update` を Skill 起動 → 承認後に再読込して Phase 4 継続 |
+| `tdd-...` 形式 | 非 None | 動的更新: `Skill(tdd-go:tdd-workflow-update, …)` で起動 → 承認後に再読込して Phase 4 継続 |
 | `--phase=coverage-review` / `=optimize` | — | 該当フェーズのみ |
 
 ### 引数なし時の再開検出
@@ -157,7 +158,7 @@ Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycl
 ### 3-4. 計画の承認（停止）
 ```
 📋 計画完了 — {workflow_id}（{total_cycles} サイクル, run_mode={run_mode}）
-[y] このまま Red へ / [a] 一気通貫（--auto）で進める / [e] 計画を修正 / [n] ここで終了（後で /tdd {workflow_id} で再開）
+[y] このまま Red へ / [a] 一気通貫（--auto）で進める / [e] 計画を修正 / [n] ここで終了（後で /tdd-go:tdd {workflow_id} で再開）
 ```
 ここで停止してユーザーの返答を待つ。`[y]` / `[a]` なら同じセッションのまま Phase 4 へ進む（計画時の分析や判断の経緯が文脈に残っているほうが Red の精度が上がるため、別セッションへの切り替えは勧めない）。`[a]` は `run_mode="auto"` を保存してから進む。`[e]` は指示を聞いて `cycle_plan` と `total_cycles` を直し、3-3 の検証（必須キー・`cycle_plan` の長さ == `total_cycles`）をやり直して JSON を Write し直す。TODO の項目も追加・削除・改題して同期してから、再度この承認を出す（後続の tdd-red は JSON と TODO から今サイクルの計画を読むため、文脈だけ直しても反映されない）。
 
@@ -170,7 +171,7 @@ Write する前に、必須キーが揃い `cycle_plan` の長さが `total_cycl
 `state-machine.md` の遷移表・モード・承認ゲートに従う。
 
 ### 4-1. 復元
-同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd-go:tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証する。`current_cycle` で次サイクル特定。`run_mode` 取得（引数で上書き指定があれば更新保存）。`todo_task_id` で TaskGet。未完了が無ければ Phase 5 へ。
+同じセッションで計画から続けている場合、計画内容は文脈にあるので読み直さなくてよい。`/tdd-go:tdd {workflow_id}` で再開した場合（別セッション・compact 後）は `workflow-{id}.json` を Read して必須キーを検証（`settings_root` が無い旧い JSON は、見つけた設定ルートの値とみなして失敗にせず、次に書くときに書き足す）する。`current_cycle` で次サイクル特定。`run_mode` 取得（引数で上書き指定があれば更新保存）。`todo_task_id` で TaskGet。未完了が無ければ Phase 5 へ。
 再開したワークフローが `status:"planning_done"` のまま（`completed_cycles` が空）なら、計画が承認済みかを JSON からは判別できないので、Phase 4 に入る前に 3-4 の承認をもう一度出す。
 再開時に `current-cycle.json` が残っていれば、サイクルの途中で中断している。Red からやり直さず、その `phase` の続きから 4-2 に入る（`red` → 承認ゲート①、`green` → Evac(plan)、`refactor` → Evac(review) → 承認ゲート②）。ただし `refactor` で、tdd-commit の「0. 中断からの再開判定」に当てはまる（コミットまで済んでいる）なら、Evac(review) と承認ゲート②は飛ばして tdd-commit から続ける（承認済みの内容はすでにコミットされている）。
 

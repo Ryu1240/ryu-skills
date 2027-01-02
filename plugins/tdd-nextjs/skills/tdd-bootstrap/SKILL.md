@@ -5,6 +5,7 @@ argument-hint: [--force]
 model: opus
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit
@@ -39,9 +40,10 @@ Next.js（App Router）プロジェクトを走査し、`$TDD_ROOT/.claude/skill
 `${CLAUDE_PLUGIN_ROOT}/skills/tdd/references/settings-root.md` を Read し、その「置き場所（bootstrap）」に従う。要点（手順は番号ではなく名前で指す）:
 
 - `bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh" tdd-nextjs` を実行する。`root:` があれば、そこが既存の設定（上書き判定の対象）。`candidate:`（別の場所にあるこのプラグインの設定）は既存の設定として扱わず、上書きもしない
-- 既定の置き場所はリポジトリのルート。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、ルートには書かず、上書きもしない（印の無い設定は、ユーザーが「このプラグインのもの」と確かめたときだけ既存の設定として扱う。`/tdd-nextjs:tdd` から「違う」と渡されたら確かめ直さない）。走査で見つけたこのスタックのディレクトリ（マニフェストのあるディレクトリ）を置き場所にする案を出し、承認ゲートで一緒に確かめる
+- 既定の置き場所はリポジトリのルート。ルートに別のプラグインの設定（`other: . (<名前>)`）か印の無い設定（`unmarked: .`）があれば、ルートには書かず、上書きもしない。印の無い設定は、その場で見出しと場所を見せて「このプラグインの設定か」を聞く（`/tdd-nextjs:tdd` から答えが渡されていれば聞き直さない）。そうなら既存の設定として扱い（上書き判定の対象。`--force` なら上書きしてよい）、違うなら別のプラグインの設定として扱う。ルートに書かないときは、走査で見つけたこのスタックのディレクトリ（マニフェストのあるディレクトリ）を置き場所にする案を出し、承認ゲートで一緒に確かめる
+- `candidate:` があるとき（同じプラグインを別のスタックでも使っている）は、ルートではなく、作業ディレクトリを含むスタックのディレクトリ（作業ディレクトリから上へ辿って最初にマニフェストがあるディレクトリ）を既定の置き場所にする（ルートに置くと、別のスタックからも上へ辿ってその設定を黙って使ってしまう）
 - スタックのディレクトリもルートで、ルートが別のプラグインに使われている（または印の無い設定がある）なら、何も書かずに止まる
-- 置き場所が決まったら、書く前にその場所の `project-settings.md` をもう一度確かめ、あれば上書き判定をやり直す（別のプラグインの設定・印の無い設定は `--force` でも上書きしない）
+- 置き場所が決まったら、書く前にその場所の `project-settings.md` をもう一度確かめ、あれば上書き判定をやり直す（別のプラグインの設定と、このプラグインのものだと確かめていない印の無い設定は `--force` でも上書きしない）
 - 生成する `project-settings.md` の 1 行目は `<!-- tdd-plugin: tdd-nextjs -->`（テンプレに入っている。消さない）。パスとテスト実行コマンドは `$TDD_ROOT` を起点に書く
 - ワークフロー状態の ignore の確認と追記は `$TDD_ROOT` で行う（`cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/`）
 
@@ -61,7 +63,7 @@ Next.js（App Router）プロジェクトを走査し、`$TDD_ROOT/.claude/skill
 `Glob **/package.json`（`node_modules` 除外）で候補を列挙する。
 - 1つだけ → そのディレクトリが対象（リポジトリ直下とは限らない。`frontend/` だけに `package.json` がある構成もある）。
 - 複数（workspaces / turborepo / nx / 単にディレクトリが分かれている）→ 依存に `next` を持つものを第一候補として Step 3 でユーザーに選ばせる。
-- `.claude/` と状態ファイルは git のルートに置く。対象パッケージがルートでなければ `package_root`（例 `frontend`）として記録し、コマンドに `cd {package_root} && ...` を付ける。
+- `package_root` は `$TDD_ROOT` からの対象パッケージの相対パス。Step 0 の置き場所が対象パッケージのディレクトリなら空（コマンドに `cd` を付けない）。置き場所がルートで対象パッケージがルートでなければ `package_root`（例 `frontend`）として記録し、コマンドに `cd {package_root} && ...` を付ける（`cd "$TDD_ROOT" && cd {package_root} && …` で二重にずれないよう、`$TDD_ROOT` と同じディレクトリなら付けない）。
 
 ### 2-2. スタック検出（対象パッケージ配下）
 
@@ -170,7 +172,7 @@ plugin 同梱テンプレ（`${CLAUDE_PLUGIN_ROOT}/skills/_shared-tdd/project-se
 - 見出しのリポ名を実プロジェクト名に。
 - 構成とテストの表を検出値に（検出「なし」の行は削除 or 「未導入」と明記。推測で「あり」と書かない）。
 - 置き場の方針を実際のディレクトリ名に置換（Step 2-2 の結果。`src/` があれば `src/` 付きに）。
-- テスト実行コマンドをパッケージマネージャと実 scripts に合わせる。`package_root` があれば `cd {package_root} && ...` を付ける。Jest なら Vitest 用コマンドを全面差し替え。
+- テスト実行コマンドをパッケージマネージャと実 scripts に合わせる。`package_root`（`$TDD_ROOT` からの相対）が空でなければ `cd {package_root} && ...` を付ける。Jest なら Vitest 用コマンドを全面差し替え。
 - 不変条件: MSW 未導入なら 5 を実際のモック方法に置換、TanStack Query 未導入なら 3 の QueryClient の行を削除（SWR なら `SWRConfig` の `provider: () => new Map()` に置換）、認証ライブラリに合わせて表の認証の行を置換、`globals` の値に合わせて 3 の `cleanup` の記述を調整。
 
 ### 5-2. `commit-convention.md` / `workflow-schema.md` / `state-machine.md`
@@ -268,7 +270,7 @@ cd "$TDD_ROOT" && git check-ignore -q .claude/tdd-workflow/
 
 次のステップ:
 1. project-settings.md を確認（特にテスト実行コマンドと置き場の方針）
-2. /tdd "<タスク>" で TDD ワークフロー開始
+2. /tdd-nextjs:tdd "<タスク>" で TDD ワークフロー開始
 ```
 
 > サマリにはワークフロー状態の git 追跡設定の結果（`.gitignore` に追加 / `.git/info/exclude` に追加 / 除外しない / 既に設定済み）を 1 行含める。

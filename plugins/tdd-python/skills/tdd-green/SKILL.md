@@ -4,6 +4,7 @@ description: TDD の Green フェーズ。Red で追加した失敗テストを�
 argument-hint: <workflow_id>
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit

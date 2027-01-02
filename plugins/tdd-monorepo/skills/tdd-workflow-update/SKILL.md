@@ -4,6 +4,7 @@ description: 進行中の TDD ワークフロー JSON を自然言語の指示�
 argument-hint: <workflow_id> <update-instructions>
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh:*)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/tdd/scripts/find-settings-root.sh":*)
   - Read
   - Write
   - Edit
@@ -64,7 +65,7 @@ AskUserQuestion で `[適用] / [キャンセル] / [部分適用]`。[適用] �
 3. 保護チェック: 書込後に Read し直し、保護対象が更新前と完全一致を確認。不一致なら `git checkout HEAD -- ...`（追跡されている場合）か手動復元を案内。
 
 ## Step 6: 完了サマリ
-変更フィールド / 保護フィールド / `次: /tdd {$0}` を表示。
+変更フィールド / 保護フィールド / `次: /tdd-monorepo:tdd {$0}` を表示。
 
 ## 起動可能タイミング
 `planning_done` / `red` / `green` / `refactor` / `commit`（当該サイクルは完了扱いで保護）/ `coverage-review` / `optimize` のいずれでも可。

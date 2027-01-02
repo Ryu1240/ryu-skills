@@ -60,6 +60,8 @@
 target_files, patterns, user_instructions, run_mode, cycle_plan, total_cycles, current_cycle,
 todo_task_id, completed_cycles, created_at, updated_at`
 
+ただし `settings_root` はこの仕組み（0.2.0）より前の JSON には無い。再開時に欠けていたら、JSON を見つけた設定ルートの値（ふつうは `"."`）とみなして失敗にせず、次に JSON を書くときに書き足す。
+
 計画フェーズは上記をすべて満たす JSON を Write して完了とする（1つでも欠ければ未完了）。
 
 ## current-cycle.json スキーマ（進行中サイクルのみ）
